@@ -93,6 +93,21 @@ public class PluginConfiguration : BasePluginConfiguration
     public string CustomCss { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets a value indicating whether two-person video calls are enabled for SyncPlay rooms.
+    /// </summary>
+    public bool CallsEnabled { get; set; }
+
+    /// <summary>
+    /// Gets or sets comma- or newline-separated TURN/TURNS relay URLs offered after call acceptance.
+    /// </summary>
+    public string TurnUrls { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets an optional server file path containing the Coturn static authentication secret.
+    /// </summary>
+    public string TurnSecretFile { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets the JellyChat 2.x accent color. Kept so old settings can be migrated.
     /// </summary>
     public string AccentColor { get; set; } = string.Empty;

@@ -11,4 +11,5 @@ internal sealed record JellyChatCallMessage(
     string? Candidate,
     string? SdpMid,
     ushort? SdpMLineIndex,
-    string? UsernameFragment);
+    string? UsernameFragment,
+    long? Generation = null);

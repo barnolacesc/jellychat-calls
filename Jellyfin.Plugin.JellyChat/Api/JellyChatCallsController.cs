@@ -131,7 +131,14 @@ public sealed class JellyChatCallsController : ControllerBase
             return id is Guid created ? new JsonResult(new { CallId = created }, JsonSerializerOptions.Web) : Conflict("Call invitation unavailable.");
         }
 
-        return _store.Act(endpoint, message) ? NoContent() : NotFound();
+        if (_store.Act(endpoint, message, out var actionStatus))
+        {
+            return NoContent();
+        }
+
+        return actionStatus == JellyChatCallActionStatus.CallNotFound
+            ? NotFound()
+            : Conflict("Call signal is stale or invalid for the current state.");
     }
 
     /// <summary>

@@ -7,16 +7,26 @@ using Jellyfin.Plugin.JellyChat.Api;
 
 namespace Jellyfin.Plugin.JellyChat.Infrastructure;
 
+internal enum JellyChatCallActionStatus
+{
+    Accepted,
+    CallNotFound,
+    InvalidOrStale
+}
+
 /// <summary>
 /// Holds bounded, ephemeral call state and recipient-specific signaling.
 /// </summary>
 public sealed class JellyChatCallStore
 {
     private const int MaxCalls = 48;
-    private const int MaxSignals = 128;
+    private const int MaxSignalsPerGeneration = 128;
+    private const int MaxGenerations = 32;
     private static readonly TimeSpan InviteLifetime = TimeSpan.FromSeconds(45);
-    private static readonly TimeSpan PresenceTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan CallLifetime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan InvitePresenceTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RecoveryGracePeriod = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan CallLifetime = TimeSpan.FromHours(6);
+    private static readonly TimeSpan IceLeaseLifetime = TimeSpan.FromMinutes(10);
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Call> _byUser = [];
     private readonly Func<JellyChatCallEndpoint, bool> _isCurrent;
@@ -92,17 +102,21 @@ public sealed class JellyChatCallStore
             }
 
             signals = inbox.ToArray();
-            return new JellyChatCallView(call.Id, initiator, call.Accepted, peer.Member.UserName, call.Version);
+            return new JellyChatCallView(call.Id, initiator, call.Accepted, peer.Member.UserName, call.Version, call.Generation);
         }
     }
 
-    internal bool Act(JellyChatCallEndpoint endpoint, JellyChatCallMessage message)
+    internal bool Act(JellyChatCallEndpoint endpoint, JellyChatCallMessage message) =>
+        Act(endpoint, message, out _);
+
+    internal bool Act(JellyChatCallEndpoint endpoint, JellyChatCallMessage message, out JellyChatCallActionStatus status)
     {
         lock (_gate)
         {
             var call = FindEndpoint(endpoint);
             if (call is null || call.Id != message.CallId)
             {
+                status = JellyChatCallActionStatus.CallNotFound;
                 return false;
             }
 
@@ -110,6 +124,7 @@ public sealed class JellyChatCallStore
             if (message.Kind == "end" || (message.Kind == "reject" && !initiator && !call.Accepted))
             {
                 Remove(call);
+                status = JellyChatCallActionStatus.Accepted;
                 return true;
             }
 
@@ -118,31 +133,47 @@ public sealed class JellyChatCallStore
                 call.Accepted = true;
                 call.Expires = _clock.GetUtcNow() + CallLifetime;
                 call.Notify();
+                status = JellyChatCallActionStatus.Accepted;
                 return true;
             }
 
-            if (!call.Accepted || message.MessageId == Guid.Empty)
+            if (!call.Accepted || message.MessageId == Guid.Empty || message.Generation is not long generation || generation < 1)
             {
+                status = JellyChatCallActionStatus.InvalidOrStale;
                 return false;
             }
 
-            var key = (initiator, message.MessageId);
+            if (generation < call.Generation)
+            {
+                status = JellyChatCallActionStatus.InvalidOrStale;
+                return false;
+            }
+
+            var key = (initiator, generation, message.MessageId);
             if (call.Seen.Contains(key))
             {
+                status = JellyChatCallActionStatus.Accepted;
                 return true;
             }
 
-            if (call.Seen.Count >= MaxSignals || !CanSend(call, initiator, message))
+            if (call.Seen.Count >= MaxSignalsPerGeneration || !TryAdvanceSignal(call, initiator, generation, message, out bool advanceGeneration))
             {
+                status = JellyChatCallActionStatus.InvalidOrStale;
                 return false;
+            }
+
+            if (advanceGeneration)
+            {
+                call.Seen.Clear();
+                call.InboxA.RemoveAll(signal => signal.Generation < call.Generation);
+                call.InboxB.RemoveAll(signal => signal.Generation < call.Generation);
             }
 
             call.Seen.Add(key);
-            call.Offered |= message.Kind == "offer";
-            call.Answered |= message.Kind == "answer";
             var inbox = initiator ? call.InboxB : call.InboxA;
-            inbox.Add(new JellyChatCallSignal(++call.Sequence, message.Kind, message.Sdp, message.Candidate, message.SdpMid, message.SdpMLineIndex, message.UsernameFragment));
+            inbox.Add(new JellyChatCallSignal(++call.Sequence, message.Kind, message.Sdp, message.Candidate, message.SdpMid, message.SdpMLineIndex, message.UsernameFragment, call.Generation));
             call.Notify();
+            status = JellyChatCallActionStatus.Accepted;
             return true;
         }
     }
@@ -160,7 +191,9 @@ public sealed class JellyChatCallStore
             }
 
             initiator = endpoint.UserId == call.A.UserId;
-            expires = call.Expires.AddMinutes(1);
+            DateTimeOffset maxExpiry = call.Expires.AddMinutes(1);
+            DateTimeOffset leaseExpiry = _clock.GetUtcNow() + IceLeaseLifetime;
+            expires = leaseExpiry < maxExpiry ? leaseExpiry : maxExpiry;
             return true;
         }
     }
@@ -173,22 +206,95 @@ public sealed class JellyChatCallStore
         }
     }
 
-    private static bool IsExpired(Call call, DateTimeOffset now) =>
-        call.Expires <= now || call.LastSeenA + PresenceTimeout <= now || call.LastSeenB + PresenceTimeout <= now;
-
-    private static bool CanSend(Call call, bool initiator, JellyChatCallMessage message) => message.Kind switch
+    internal void Clear()
     {
-        "offer" => initiator && !call.Offered && ValidDescription(message),
-        "answer" => !initiator && call.Offered && !call.Answered && ValidDescription(message),
-        "ice" => (initiator ? call.Offered : call.Answered)
-            && message.Sdp is null
-            && message.Candidate is { Length: > 10 and <= 2048 }
-            && message.Candidate.StartsWith("candidate:", StringComparison.Ordinal)
-            && (message.SdpMid is not null || message.SdpMLineIndex.HasValue)
-            && (message.SdpMid?.Length ?? 0) <= 64
-            && (message.UsernameFragment?.Length ?? 0) <= 256,
-        _ => false
-    };
+        lock (_gate)
+        {
+            if (_byUser.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var call in _byUser.Values.Distinct().ToArray())
+            {
+                Remove(call);
+            }
+        }
+    }
+
+    private static bool IsExpired(Call call, DateTimeOffset now)
+    {
+        TimeSpan presenceTimeout = call.Accepted ? RecoveryGracePeriod : InvitePresenceTimeout;
+        return call.Expires <= now || call.LastSeenA + presenceTimeout <= now || call.LastSeenB + presenceTimeout <= now;
+    }
+
+    private static bool TryAdvanceSignal(Call call, bool initiator, long generation, JellyChatCallMessage message, out bool advanceGeneration)
+    {
+        advanceGeneration = false;
+        switch (message.Kind)
+        {
+            case "offer":
+                if (!initiator || !ValidDescription(message))
+                {
+                    return false;
+                }
+
+                if (!call.Offered && generation == call.Generation)
+                {
+                    call.Offered = true;
+                    return true;
+                }
+
+                if (call.Offered && generation == call.Generation + 1 && call.Generation < MaxGenerations)
+                {
+                    call.Generation = generation;
+                    call.Offered = true;
+                    call.Answered = false;
+                    advanceGeneration = true;
+                    return true;
+                }
+
+                return false;
+
+            case "restart":
+                if (initiator || !call.Offered || generation != call.Generation || call.Generation >= MaxGenerations || !ValidControlSignal(message))
+                {
+                    return false;
+                }
+
+                call.Generation = generation + 1;
+                call.Offered = false;
+                call.Answered = false;
+                advanceGeneration = true;
+                return true;
+
+            case "answer":
+                if (initiator || !call.Offered || call.Answered || generation != call.Generation || !ValidDescription(message))
+                {
+                    return false;
+                }
+
+                call.Answered = true;
+                return true;
+
+            case "ice":
+                return (initiator ? call.Offered : call.Answered)
+                    && generation == call.Generation
+                    && message.Sdp is null
+                    && message.Candidate is { Length: > 10 and <= 2048 }
+                    && message.Candidate.StartsWith("candidate:", StringComparison.Ordinal)
+                    && (message.SdpMid is not null || message.SdpMLineIndex.HasValue)
+                    && (message.SdpMid?.Length ?? 0) <= 64
+                    && (message.UsernameFragment?.Length ?? 0) <= 256;
+
+            default:
+                return false;
+        }
+    }
+
+    private static bool ValidControlSignal(JellyChatCallMessage message) =>
+        message.Sdp is null && message.Candidate is null && message.SdpMid is null
+        && !message.SdpMLineIndex.HasValue && message.UsernameFragment is null;
 
     private static bool ValidDescription(JellyChatCallMessage message) =>
         message.Sdp is { Length: > 0 and <= 16384 }
@@ -258,6 +364,8 @@ public sealed class JellyChatCallStore
 
         public long Version { get; private set; } = 1;
 
+        public long Generation { get; set; } = 1;
+
         public long Sequence { get; set; }
 
         public bool Accepted { get; set; }
@@ -266,7 +374,7 @@ public sealed class JellyChatCallStore
 
         public bool Answered { get; set; }
 
-        public HashSet<(bool Initiator, Guid Id)> Seen { get; } = [];
+        public HashSet<(bool Initiator, long Generation, Guid Id)> Seen { get; } = [];
 
         public List<JellyChatCallSignal> InboxA { get; } = [];
 

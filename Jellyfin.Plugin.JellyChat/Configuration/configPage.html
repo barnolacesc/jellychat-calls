@@ -32,7 +32,10 @@
             #JellyChatConfigPage .jc-off { opacity: .4; pointer-events: none; }
             #JellyChatConfigPage input[type="color"] { width: 46px; height: 30px; padding: 0; border: 0; background: none; cursor: pointer; }
             #JellyChatConfigPage input[type="range"] { width: 150px; accent-color: #00a4dc; }
+            #JellyChatConfigPage input[type="text"] { width: 100%; max-width: 44ch; font: 13px/1.4 ui-monospace, Consolas, monospace; padding: .5em .7em; box-sizing: border-box; border-radius: 8px; border: 1px solid rgba(128,128,128,.4); background: rgba(0,0,0,.25); color: inherit; }
+            #JellyChatConfigPage .jc-field { display: flex; flex-direction: column; align-items: flex-end; gap: .4em; flex: 1; max-width: 44ch; }
             #JellyChatConfigPage textarea { width: 100%; min-height: 220px; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: .8em; box-sizing: border-box; border-radius: 8px; border: 1px solid rgba(128,128,128,.4); background: rgba(0,0,0,.25); color: inherit; }
+            #JellyChatConfigPage textarea.jc-urls { min-height: 88px; max-width: 44ch; }
             #JellyChatConfigPage .jc-vars { font: 12.5px/1.8 ui-monospace, Consolas, monospace; opacity: .8; columns: 2; }
             #JellyChatConfigPage .jc-save { display: flex; align-items: center; gap: 1em; margin-top: 2em; }
             #JellyChatConfigPage .jc-note { opacity: .75; }
@@ -59,6 +62,7 @@
             <div class="jc-tabs" role="tablist">
                 <button class="jc-tab" role="tab" type="button" data-pane="theme" aria-selected="true">Theme</button>
                 <button class="jc-tab" role="tab" type="button" data-pane="behavior" aria-selected="false">Behavior</button>
+                <button class="jc-tab" role="tab" type="button" data-pane="calls" aria-selected="false">Calls</button>
                 <button class="jc-tab" role="tab" type="button" data-pane="advanced" aria-selected="false">Advanced</button>
             </div>
 
@@ -104,6 +108,21 @@
                     <h3>Controls</h3>
                     <div class="jc-row"><span>Keyboard shortcut<small>Press C to open or close chat during a SyncPlay session.</small></span><div class="jc-seg" data-field="ShortcutEnabled"><button type="button" data-v="false">Off</button><button type="button" data-v="true">On</button></div></div>
                     <div class="jc-row"><span>Let users change their look<small>When off, everyone gets the settings above. Users can still change width, side and quick emoji.</small></span><div class="jc-seg" data-field="AllowUserAppearance"><button type="button" data-v="false">Off</button><button type="button" data-v="true">On</button></div></div>
+                </section>
+
+                <section class="jc-pane" data-pane="calls" hidden>
+                    <h3>Video calling</h3>
+                    <p class="jc-note">Off by default. Ordinary SyncPlay chat stays available when calling or TURN is disabled. Environment variables (<code>JELLYCHAT_CALLS_ENABLED</code>, <code>JELLYCHAT_TURN_URLS</code>, <code>JELLYCHAT_TURN_SECRET_FILE</code>) take precedence when set.</p>
+                    <div class="jc-row"><span>Enable two-person video calls<small>Lets SyncPlay members invite each other to a two-person WebRTC call.</small></span><div class="jc-seg" data-field="CallsEnabled"><button type="button" data-v="false">Off</button><button type="button" data-v="true">On</button></div></div>
+                    <h3>TURN relay (optional)</h3>
+                    <div class="jc-row">
+                        <span>Relay URLs<small>Up to 4 comma- or newline-separated <code>turn:</code> or <code>turns:</code> endpoints. Leave blank for direct ICE only.</small></span>
+                        <div class="jc-field"><textarea id="JellyChatTurnUrls" class="jc-urls" spellcheck="false" aria-label="TURN relay URLs" placeholder="turn:turn.example.com:3478?transport=udp"></textarea></div>
+                    </div>
+                    <div class="jc-row">
+                        <span>Secret file path<small>Optional path on the Jellyfin server to a mounted Coturn static-auth-secret file (at least 32 characters). Overridden by <code>JELLYCHAT_TURN_SECRET_FILE</code> when set.</small></span>
+                        <div class="jc-field"><input id="JellyChatTurnSecretFile" type="text" spellcheck="false" autocomplete="off" aria-label="TURN secret file path"></div>
+                    </div>
                 </section>
 
                 <section class="jc-pane" data-pane="advanced" hidden>
@@ -199,7 +218,8 @@
                             DefaultTheme: config.DefaultTheme || 'violet', DefaultLayout: config.DefaultLayout || 'docked', DefaultMessageSide: config.DefaultMessageSide || 'left',
                             DefaultMessageStyle: config.DefaultMessageStyle || 'bubbles', DefaultAutoHide: config.DefaultAutoHide !== false, ShortcutEnabled: config.ShortcutEnabled !== false,
                             AllowUserAppearance: config.AllowUserAppearance !== false, CustomBase: config.CustomBase || 'violet', CustomCorners: config.CustomCorners || 'soft',
-                            CustomGlass: parseBool(config.CustomGlass), CustomGlassBlur: typeof config.CustomGlassBlur === 'number' ? config.CustomGlassBlur : 20
+                            CustomGlass: parseBool(config.CustomGlass), CustomGlassBlur: typeof config.CustomGlassBlur === 'number' ? config.CustomGlassBlur : 20,
+                            CallsEnabled: parseBool(config.CallsEnabled)
                         };
                         touched = {};
                         saved = {};
@@ -210,6 +230,8 @@
                         });
                         $('#JellyChatBlur').value = state.CustomGlassBlur;
                         $('#JellyChatCustomCss').value = config.CustomCss || '';
+                        $('#JellyChatTurnUrls').value = config.TurnUrls || '';
+                        $('#JellyChatTurnSecretFile').value = config.TurnSecretFile || '';
                         $('#JellyChatSaveStatus').textContent = '';
                         render();
                         Dashboard.hideLoadingMsg();
@@ -228,6 +250,8 @@
                             config[key] = touched[key] ? $('[data-color="' + key + '"]').value : (saved[key] || '');
                         });
                         config.CustomCss = $('#JellyChatCustomCss').value;
+                        config.TurnUrls = $('#JellyChatTurnUrls').value;
+                        config.TurnSecretFile = $('#JellyChatTurnSecretFile').value.trim();
                         config.SchemaVersion = Math.max(config.SchemaVersion || 0, 3);
                         return ApiClient.updatePluginConfiguration(pluginId, config);
                     }).then(function (result) {

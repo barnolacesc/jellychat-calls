@@ -116,4 +116,98 @@ public sealed class JellyChatSettingsTests
         Assert.True(JellyChatEventValidator.TryCreate(request, Guid.NewGuid(), Guid.NewGuid(), "alice", "s", out var roomEvent, out _));
         Assert.Equal(3_000_000_000, roomEvent.ToPositionTicks);
     }
+
+    [Fact]
+    public void CallConfigurationIsDisabledByDefaultAndNeverLeaksTurnSettingsToClients()
+    {
+        var configuration = new PluginConfiguration();
+        Assert.False(configuration.CallsEnabled);
+        Assert.Equal(string.Empty, configuration.TurnUrls);
+        Assert.Equal(string.Empty, configuration.TurnSecretFile);
+        Assert.Null(typeof(PluginConfiguration).GetProperty("TurnSharedSecret"));
+
+        configuration.CallsEnabled = true;
+        configuration.TurnUrls = "turn:relay.example.com:3478?transport=udp";
+        configuration.TurnSecretFile = "/run/secrets/turn-secret";
+        var clientConfig = JellyChatClientConfig.From(configuration);
+
+        Assert.False(clientConfig.CallsEnabled); // CallsEnabled is populated from JellyChatCallOptions after env precedence.
+        Assert.Null(typeof(JellyChatClientConfig).GetProperty("TurnUrls"));
+        Assert.Null(typeof(JellyChatClientConfig).GetProperty("TurnSharedSecret"));
+        Assert.Null(typeof(JellyChatClientConfig).GetProperty("TurnSecretFile"));
+    }
+
+    [Fact]
+    public void CallOptionsAppliesEnvironmentPrecedenceAndFailsClosedOnMissingOrShortSecretFiles()
+    {
+        var config = new PluginConfiguration
+        {
+            CallsEnabled = true,
+            TurnUrls = "turn:admin.example.com:3478?transport=udp\nturns:admin.example.com:5349?transport=tcp,https://invalid.example.com",
+            TurnSecretFile = "/etc/jellychat/turn-secret"
+        };
+
+        var fromAdmin = new JellyChatCallOptions(
+            () => config,
+            _ => null,
+            path => path == "/etc/jellychat/turn-secret" ? new string('a', 32) : null);
+        Assert.True(fromAdmin.Enabled);
+        var adminIce = Assert.Single(fromAdmin.Issue(Guid.NewGuid(), true, DateTimeOffset.UnixEpoch.AddMinutes(10)));
+        Assert.Equal(
+            ["turn:admin.example.com:3478?transport=udp", "turns:admin.example.com:5349?transport=tcp"],
+            adminIce.Urls);
+        Assert.StartsWith("600:", adminIce.Username, StringComparison.Ordinal);
+
+        // Environment variables override admin enablement, TURN URLs, and secret file.
+        var envDisabled = new JellyChatCallOptions(
+            () => config,
+            key => key switch
+            {
+                "JELLYCHAT_CALLS_ENABLED" => "false",
+                _ => null
+            },
+            _ => new string('a', 32));
+        Assert.False(envDisabled.Enabled);
+        Assert.Empty(envDisabled.Issue(Guid.NewGuid(), true, DateTimeOffset.UnixEpoch.AddMinutes(10)));
+
+        var envOverride = new JellyChatCallOptions(
+            () => config,
+            key => key switch
+            {
+                "JELLYCHAT_CALLS_ENABLED" => "true",
+                "JELLYCHAT_TURN_URLS" => "turns:env.example.com:5349?transport=tcp",
+                "JELLYCHAT_TURN_SECRET_FILE" => "/lab/secret",
+                _ => null
+            },
+            path => path == "/lab/secret" ? new string('b', 40) : new string('a', 32));
+
+        var envIce = Assert.Single(envOverride.Issue(Guid.NewGuid(), false, DateTimeOffset.UnixEpoch.AddMinutes(5)));
+        Assert.Equal(["turns:env.example.com:5349?transport=tcp"], envIce.Urls);
+        Assert.NotEqual(adminIce.Credential, envIce.Credential);
+
+        // Missing or too-short env secret file fails closed instead of falling back to admin secret file.
+        var missingEnvSecret = new JellyChatCallOptions(
+            () => config,
+            key => key switch
+            {
+                "JELLYCHAT_CALLS_ENABLED" => "true",
+                "JELLYCHAT_TURN_URLS" => "turns:env.example.com:5349?transport=tcp",
+                "JELLYCHAT_TURN_SECRET_FILE" => "/missing",
+                _ => null
+            },
+            path => path == "/etc/jellychat/turn-secret" ? new string('a', 32) : null);
+        Assert.Empty(missingEnvSecret.Issue(Guid.NewGuid(), true, DateTimeOffset.UnixEpoch.AddMinutes(5)));
+
+        var shortSecret = new JellyChatCallOptions(
+            () => config,
+            _ => null,
+            _ => "too-short-secret");
+        Assert.Empty(shortSecret.Issue(Guid.NewGuid(), true, DateTimeOffset.UnixEpoch.AddMinutes(5)));
+
+        var noSecretFile = new JellyChatCallOptions(
+            () => new PluginConfiguration { CallsEnabled = true, TurnUrls = "turn:admin.example.com:3478?transport=udp" },
+            _ => null,
+            _ => new string('a', 32));
+        Assert.Empty(noSecretFile.Issue(Guid.NewGuid(), true, DateTimeOffset.UnixEpoch.AddMinutes(5)));
+    }
 }

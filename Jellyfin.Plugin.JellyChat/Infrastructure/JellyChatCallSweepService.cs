@@ -27,15 +27,17 @@ public sealed class JellyChatCallSweepService : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Enabled)
-        {
-            return;
-        }
-
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {
-            _store.PruneExpired();
+            if (_options.Enabled)
+            {
+                _store.PruneExpired();
+            }
+            else
+            {
+                _store.Clear();
+            }
         }
     }
 }
