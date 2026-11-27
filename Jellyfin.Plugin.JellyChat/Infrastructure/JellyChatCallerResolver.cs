@@ -124,7 +124,7 @@ public sealed class JellyChatCallerResolver
             return false;
         }
 
-        caller = new JellyChatCaller(userId, session, resolution.Room);
+        caller = new JellyChatCaller(userId, session, device.Id, resolution.Room);
         return true;
     }
 
@@ -143,6 +143,39 @@ public sealed class JellyChatCallerResolver
         }
 
         return IsUsableUserName(session.UserName) ? session.UserName! : "Someone";
+    }
+
+    internal JellyChatCallEndpoint? ResolveCallPeer(JellyChatSyncPlayRoomSnapshot room, string sessionId)
+    {
+        var member = room.Participants.FirstOrDefault(participant => participant.SessionId == sessionId);
+        var session = _sessionManager.Sessions.FirstOrDefault(candidate => candidate.Id == sessionId);
+        if (member is null || session is null || session.UserId != member.UserId)
+        {
+            return null;
+        }
+
+        var devices = _deviceManager.GetDevices(new DeviceQuery { UserId = member.UserId, DeviceId = session.DeviceId, Limit = 2 }).Items;
+        return devices.Count == 1 && devices[0].AppName == session.Client && !string.IsNullOrEmpty(devices[0].AccessToken)
+            ? new JellyChatCallEndpoint(room.GroupId, session, devices[0].Id, member)
+            : null;
+    }
+
+    internal bool IsCurrentCallEndpoint(JellyChatCallEndpoint endpoint)
+    {
+        var live = ResolveSession(_sessionManager.Sessions, endpoint.UserId, endpoint.Session.DeviceId, endpoint.Session.Client, endpoint.Session.Id);
+        if (!ReferenceEquals(live, endpoint.Session))
+        {
+            return false;
+        }
+
+        var current = _syncPlayStateResolver.ResolveSession(endpoint.Session.Id);
+        if (!current.LookupAvailable || current.Room is null || current.Room.GroupId != endpoint.GroupId)
+        {
+            return false;
+        }
+
+        var candidate = ResolveCallPeer(current.Room, endpoint.Session.Id);
+        return candidate is not null && endpoint.Matches(candidate);
     }
 
     private static bool IsActiveParticipant(JellyChatSyncPlayRoomSnapshot room, SessionInfo session, Guid userId)

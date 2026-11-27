@@ -1,4 +1,5 @@
 using Jellyfin.Plugin.JellyChat.Configuration;
+using Jellyfin.Plugin.JellyChat.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -17,12 +18,15 @@ public class JellyChatConfigController : ControllerBase
     /// <summary>
     /// Gets the server defaults for theme, layout and behavior.
     /// </summary>
+    /// <param name="calls">The optional calling configuration.</param>
     /// <returns>The client configuration.</returns>
     [HttpGet("Config")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult<JellyChatClientConfig> GetConfig()
+    public ActionResult<JellyChatClientConfig> GetConfig([FromServices] JellyChatCallOptions calls)
     {
         var configuration = Plugin.Instance?.Configuration ?? new PluginConfiguration();
-        return Ok(JellyChatClientConfig.From(configuration));
+        var result = JellyChatClientConfig.From(configuration);
+        result.CallsEnabled = calls.Enabled;
+        return Ok(result);
     }
 }

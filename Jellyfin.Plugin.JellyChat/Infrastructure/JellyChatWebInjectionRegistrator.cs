@@ -16,6 +16,9 @@ public class JellyChatWebInjectionRegistrator : IPluginServiceRegistrator
     {
         serviceCollection.AddSingleton<JellyChatEventStore>();
         serviceCollection.AddSingleton<JellyChatRequestBudget>();
+        serviceCollection.AddSingleton<JellyChatCallOptions>();
+        serviceCollection.AddSingleton<JellyChatCallStore>();
+        serviceCollection.AddHostedService<JellyChatCallSweepService>();
         serviceCollection.AddSingleton<JellyChatSyncPlayStateResolver>();
         serviceCollection.AddSingleton<JellyChatCallerResolver>();
         serviceCollection.AddHostedService<JellyChatRoomLifecycleService>();
