@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
@@ -15,6 +16,7 @@ namespace Jellyfin.Plugin.JellyChat.Api;
 /// One long-poll endpoint that returns the room and new events, and waits while nothing has changed.
 /// </summary>
 [ApiController]
+[JellyChatSafeModelErrors]
 [Route("JellyChat")]
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -25,16 +27,19 @@ public class JellyChatSyncController : ControllerBase
 
     private readonly JellyChatCallerResolver _callerResolver;
     private readonly JellyChatEventStore _eventStore;
+    private readonly JellyChatRequestBudget _budget;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JellyChatSyncController"/> class.
     /// </summary>
     /// <param name="callerResolver">Resolves the caller and their room.</param>
     /// <param name="eventStore">The in-memory event store.</param>
-    public JellyChatSyncController(JellyChatCallerResolver callerResolver, JellyChatEventStore eventStore)
+    /// <param name="budget">The room request budget.</param>
+    public JellyChatSyncController(JellyChatCallerResolver callerResolver, JellyChatEventStore eventStore, JellyChatRequestBudget budget)
     {
         _callerResolver = callerResolver;
         _eventStore = eventStore;
+        _budget = budget;
     }
 
     /// <summary>
@@ -65,6 +70,19 @@ public class JellyChatSyncController : ControllerBase
         if (!_callerResolver.TryResolve(User, senderSessionId, out var caller, out int status, out string error))
         {
             return StatusCode(status, error);
+        }
+
+        if (!_budget.TryTakeEventRequest(caller.UserId))
+        {
+            Response.Headers.RetryAfter = JellyChatRequestBudget.EventRetrySeconds.ToString(CultureInfo.InvariantCulture);
+            return StatusCode(StatusCodes.Status429TooManyRequests, "JellyChat request limit reached.");
+        }
+
+        using var lease = _budget.TryBeginPoll(caller.UserId, caller.Session.Id);
+        if (lease is null)
+        {
+            Response.Headers.RetryAfter = JellyChatRequestBudget.PollRetrySeconds.ToString(CultureInfo.InvariantCulture);
+            return StatusCode(StatusCodes.Status429TooManyRequests, "JellyChat poll limit reached.");
         }
 
         TimeSpan wait = TimeSpan.FromSeconds(Math.Clamp(waitSeconds.GetValueOrDefault(), 0, MaxWaitSeconds));

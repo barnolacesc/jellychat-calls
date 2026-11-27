@@ -12,6 +12,7 @@ namespace Jellyfin.Plugin.JellyChat.Api;
 /// Chat, reaction, typing and playback event endpoints.
 /// </summary>
 [ApiController]
+[JellyChatSafeModelErrors]
 [Route("JellyChat")]
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -22,16 +23,19 @@ public class JellyChatEventsController : ControllerBase
 
     private readonly JellyChatCallerResolver _callerResolver;
     private readonly JellyChatEventStore _eventStore;
+    private readonly JellyChatRequestBudget _budget;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JellyChatEventsController"/> class.
     /// </summary>
     /// <param name="callerResolver">Resolves the caller and their room.</param>
     /// <param name="eventStore">The in-memory event store.</param>
-    public JellyChatEventsController(JellyChatCallerResolver callerResolver, JellyChatEventStore eventStore)
+    /// <param name="budget">The room request budget.</param>
+    public JellyChatEventsController(JellyChatCallerResolver callerResolver, JellyChatEventStore eventStore, JellyChatRequestBudget budget)
     {
         _callerResolver = callerResolver;
         _eventStore = eventStore;
+        _budget = budget;
     }
 
     /// <summary>
@@ -40,6 +44,7 @@ public class JellyChatEventsController : ControllerBase
     /// <param name="request">The event request payload.</param>
     /// <returns>The stored event.</returns>
     [HttpPost("Events")]
+    [RequestSizeLimit(JellyChatRequestBudget.EventBodyLimit)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -54,6 +59,11 @@ public class JellyChatEventsController : ControllerBase
         if (!_callerResolver.TryResolve(User, request.SenderSessionId, out var caller, out int status, out string error))
         {
             return StatusCode(status, error);
+        }
+
+        if (!_budget.TryTakeEventRequest(caller.UserId))
+        {
+            return TooManyRequests();
         }
 
         var room = caller.Room;
@@ -107,6 +117,11 @@ public class JellyChatEventsController : ControllerBase
             return StatusCode(status, error);
         }
 
+        if (!_budget.TryTakeEventRequest(caller.UserId))
+        {
+            return TooManyRequests();
+        }
+
         var room = caller.Room;
         if (room is null || room.GroupId != parsedGroupId)
         {
@@ -117,6 +132,12 @@ public class JellyChatEventsController : ControllerBase
         return _eventStore.TryGetRecent(room, caller.Session.Id, caller.UserId, afterSequence, cappedLimit, out var events)
             ? Ok(events)
             : StatusCode(StatusCodes.Status403Forbidden, "JellyChat room is locked.");
+    }
+
+    private ObjectResult TooManyRequests()
+    {
+        Response.Headers.RetryAfter = JellyChatRequestBudget.EventRetrySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return StatusCode(StatusCodes.Status429TooManyRequests, "JellyChat event limit reached.");
     }
 
     private static bool MatchesRoom(string? requestedGroupId, Guid activeGroupId)
