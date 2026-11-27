@@ -4,6 +4,7 @@ import { currentUserId } from "../core/api";
 import { isEditable, portalTarget, syncPlayButton } from "../core/host";
 import type { PlaybackReport } from "../core/playback";
 import { CallPanel } from "./CallPanel";
+import { CallContext, useCallSession, useNativeVideoFullscreen } from "./callState";
 import { Dock } from "./Dock";
 import { Floating, type FloatMode } from "./Floating";
 import { ReactionOverlay } from "./ReactionOverlay";
@@ -42,6 +43,8 @@ export function App() {
     });
   }, [room]);
   const player = usePlayer(report, inGroup);
+  const call = useCallSession(server.callsEnabled && inGroup, roomState.room?.groupId ?? "");
+  const nativeFullscreen = useNativeVideoFullscreen(player.onVideo);
   const floating = resolved.layout === "floating";
   const open = mode === "open";
 
@@ -109,23 +112,34 @@ export function App() {
 
   // Jellyfin's video player changes the volume on any wheel event that reaches document.
   const tree = (
-    <div className="jc" onWheel={(event) => event.stopPropagation()} data-theme={resolved.theme} data-style={resolved.messageStyle} data-side={resolved.messageSide} data-layout={resolved.layout} data-corners={resolved.theme === "custom" ? resolved.customCorners : undefined} data-glass={resolved.theme === "custom" && resolved.customGlass ? "1" : undefined} style={{ ["--jc-w" as string]: resolved.width + "px" }}>
-      <ReactionOverlay />
-      {server.callsEnabled && roomState.room?.inGroup && <CallPanel key={roomState.room.groupId} />}
-      {floating ? (
-        <Floating mode={mode} side={resolved.side} visible={player.onVideo && player.controls} unread={player.onVideo ? unread : 0} latest={latest} onOpen={openChat} onClose={closeChat} onActivity={() => { lastActivity.current = Date.now(); }} />
-      ) : (
-        <>
-          <Dock open={open} side={resolved.side} width={resolved.width} glass={resolved.theme === "glass" || (resolved.theme === "custom" && resolved.customGlass)} onClose={closeChat} />
-          {!open && player.onVideo && (player.controls || unread > 0) && <EdgeTab side={resolved.side} unread={unread} onClick={openChat} />}
-        </>
-      )}
-    </div>
+    <CallContext.Provider value={call}>
+      <div className="jc" onWheel={(event) => event.stopPropagation()} data-theme={resolved.theme} data-style={resolved.messageStyle} data-side={resolved.messageSide} data-layout={resolved.layout} data-corners={resolved.theme === "custom" ? resolved.customCorners : undefined} data-glass={resolved.theme === "custom" && resolved.customGlass ? "1" : undefined} style={{ ["--jc-w" as string]: resolved.width + "px" }}>
+        <ReactionOverlay />
+        {server.callsEnabled && inGroup && (
+          <CallPanel
+            chatOpen={open}
+            dockSide={resolved.side}
+            dockWidth={resolved.width}
+            docked={!floating}
+            onVideo={player.onVideo}
+            nativeFullscreen={nativeFullscreen}
+          />
+        )}
+        {floating ? (
+          <Floating mode={mode} side={resolved.side} visible={player.onVideo && player.controls} unread={player.onVideo ? unread : 0} latest={latest} onOpen={openChat} onClose={closeChat} onActivity={() => { lastActivity.current = Date.now(); }} />
+        ) : (
+          <>
+            <Dock open={open} side={resolved.side} width={resolved.width} glass={resolved.theme === "glass" || (resolved.theme === "custom" && resolved.customGlass)} onClose={closeChat} />
+            {!open && player.onVideo && (player.controls || unread > 0) && <EdgeTab side={resolved.side} unread={unread} callStatus={call.badgeState} onClick={openChat} />}
+          </>
+        )}
+      </div>
+    </CallContext.Provider>
   );
 
   return (
     <>
-      <HeaderButton {...header} unread={unread} open={open} onClick={toggle} />
+      <HeaderButton {...header} unread={unread} open={open} callStatus={call.badgeState} onClick={toggle} />
       {createPortal(tree, target)}
     </>
   );

@@ -74,15 +74,20 @@ function useTooltip() {
   return { at, hide, show };
 }
 
-export function HeaderButton({ slot, hostClass, unread, open, idle, onClick }: HeaderSlot & { unread: number; open: boolean; idle?: boolean; onClick: () => void }) {
+export function HeaderButton({ slot, hostClass, unread, open, idle, callStatus, onClick }: HeaderSlot & { unread: number; open: boolean; idle?: boolean; callStatus?: "incoming" | "active" | null; onClick: () => void }) {
   const tip = useTooltip();
   if (!slot) return null;
-  const label = idle ? "JellyChat. Join a SyncPlay group to chat." : unread ? `JellyChat, ${unread} new` : "JellyChat";
+  const callNote = callStatus === "incoming" ? "Incoming call" : callStatus === "active" ? "Call active" : "";
+  const label = idle
+    ? "JellyChat. Join a SyncPlay group to chat."
+    : [unread ? `JellyChat, ${unread} new` : "JellyChat", callNote].filter(Boolean).join(" · ");
+  const tipLabel = idle ? label : callNote ? `JellyChat (C) · ${callNote}` : "JellyChat (C)";
   return createPortal(
     <>
       <button
         className={`${hostClass} jc-hbtn`.trim()}
         data-idle={idle ? "1" : undefined}
+        data-call={callStatus || undefined}
         type="button"
         aria-label={label}
         aria-pressed={idle ? undefined : open}
@@ -94,9 +99,10 @@ export function HeaderButton({ slot, hostClass, unread, open, idle, onClick }: H
       >
         <Icon name="chat" />
         {unread > 0 && <span className="jc-count">{unread > 9 ? "9+" : unread}</span>}
+        {callStatus && <span className="jc-call-indicator" data-state={callStatus} aria-hidden="true" />}
       </button>
       {tip.at && createPortal(
-        <div className="MuiTooltip-tooltip jc-tip" role="tooltip" aria-hidden="true" style={{ left: tip.at.x, top: tip.at.y }}>{idle ? label : "JellyChat (C)"}</div>,
+        <div className="MuiTooltip-tooltip jc-tip" role="tooltip" aria-hidden="true" style={{ left: tip.at.x, top: tip.at.y }}>{tipLabel}</div>,
         document.body
       )}
     </>,
@@ -104,12 +110,14 @@ export function HeaderButton({ slot, hostClass, unread, open, idle, onClick }: H
   );
 }
 
-export function EdgeTab({ side, unread, onClick }: { side: "left" | "right"; unread: number; onClick: () => void }) {
+export function EdgeTab({ side, unread, callStatus, onClick }: { side: "left" | "right"; unread: number; callStatus?: "incoming" | "active" | null; onClick: () => void }) {
+  const callNote = callStatus === "incoming" ? " · Incoming call" : callStatus === "active" ? " · Call active" : "";
   return (
-    <button className="jc-edge" data-edge={side} type="button" aria-label={unread ? `Open chat, ${unread} new` : "Open chat"} onClick={onClick}>
+    <button className="jc-edge" data-edge={side} type="button" aria-label={(unread ? `Open chat, ${unread} new` : "Open chat") + callNote} onClick={onClick}>
       <Icon name="chat" />
       Chat
       {unread > 0 && <span className="jc-count">{unread > 9 ? "9+" : unread}</span>}
+      {callStatus && <span className="jc-call-indicator" data-state={callStatus} aria-hidden="true" />}
     </button>
   );
 }

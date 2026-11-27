@@ -1,75 +1,745 @@
-import { useEffect, useRef, useState } from "react";
-import { CallClient, initialCallState, type CallRoute } from "../core/call";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import type { Side } from "../core/types";
+import { Avatar } from "./Avatar";
+import {
+  loadSavedCorner,
+  saveCorner,
+  statusLabel,
+  useAudioVolumes,
+  useCall,
+  useMediaDevices,
+  useSeparatedStreams,
+  useStreamTracks,
+  type CallCorner
+} from "./callState";
+import { Icon } from "./icons";
 
-export function CallPanel() {
-  const [state, setState] = useState(initialCallState);
-  const [route, setRoute] = useState<CallRoute>("auto");
-  const client = useRef<CallClient | null>(null);
-  const local = useRef<HTMLVideoElement>(null);
-  const remote = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    const instance = new CallClient(setState);
-    client.current = instance;
-    void instance.run();
-    const close = () => { void instance.end(false, true); };
-    window.addEventListener("pagehide", close);
-    return () => {
-      window.removeEventListener("pagehide", close);
-      client.current = null;
-      instance.dispose();
-    };
-  }, []);
-  useEffect(() => {
-    if (local.current) local.current.srcObject = state.local;
-    if (remote.current) remote.current.srcObject = state.remote;
-  }, [state.local, state.remote]);
+type Props = {
+  chatOpen: boolean;
+  dockSide: Side;
+  dockWidth: number;
+  docked: boolean;
+  onVideo: boolean;
+  nativeFullscreen: boolean;
+};
 
+type Coords = { x: number; y: number };
+
+const cornerLabels: Array<{ id: CallCorner; label: string; short: string }> = [
+  { id: "top-left", label: "Top left", short: "TL" },
+  { id: "top-right", label: "Top right", short: "TR" },
+  { id: "bottom-left", label: "Bottom left", short: "BL" },
+  { id: "bottom-right", label: "Bottom right", short: "BR" }
+];
+
+function stopKey(event: React.KeyboardEvent): void {
+  event.stopPropagation();
+}
+
+function syncMediaElement(el: HTMLMediaElement | null, stream: MediaStream | null): void {
+  if (!el) return;
+  if (el.srcObject !== stream) {
+    el.srcObject = stream;
+  }
+  if (stream && el.paused) {
+    void el.play().catch(() => undefined);
+  }
+}
+
+function detachMediaElement(el: HTMLMediaElement | null): void {
+  if (!el) return;
+  try {
+    el.pause();
+  } catch {
+    /* already paused */
+  }
+  if (el.srcObject) {
+    el.srcObject = null;
+  }
+}
+
+function applyAudioLevel(el: HTMLAudioElement | null, muted: boolean, volumePct: number): void {
+  if (!el) return;
+  el.muted = muted;
+  try {
+    el.volume = muted ? 0 : volumePct / 100;
+  } catch {
+    /* read-only on restricted mobile browsers */
+  }
+}
+
+export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nativeFullscreen }: Props) {
+  const session = useCall();
+  const { state, phase, peerName, statusDismissed } = session;
   const call = state.call;
+
+  const [collapsed, setCollapsed] = useState(false);
+  const [trayOpen, setTrayOpen] = useState(false);
+  const [audioId, setAudioId] = useState("");
+  const [videoId, setVideoId] = useState("");
+  const [corner, setCorner] = useState<CallCorner>(() => loadSavedCorner() || (dockSide === "right" ? "top-left" : "top-right"));
+  const [coords, setCoords] = useState<Coords | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const rootRef = useRef<HTMLElement>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
+
+  const localTracks = useStreamTracks(state.local);
+  const remoteTracks = useStreamTracks(state.remote);
+  const { audioStream: remoteAudioStream, videoStream: remoteVideoStream } = useSeparatedStreams(state.remote);
+  const devices = useMediaDevices(phase === "precapture" || !!state.local, state.local);
+  const volumes = useAudioVolumes(onVideo);
+  const remoteMediaRef = useRef({
+    audioStream: remoteAudioStream,
+    videoStream: remoteVideoStream,
+    callMuted: volumes.callMuted,
+    callVolume: volumes.callVolume
+  });
+  remoteMediaRef.current = {
+    audioStream: remoteAudioStream,
+    videoStream: remoteVideoStream,
+    callMuted: volumes.callMuted,
+    callVolume: volumes.callVolume
+  };
+
+  const getSafeBounds = useCallback(() => {
+    const mobile = window.innerWidth <= 640;
+    const margin = mobile ? 12 : 16;
+    const left = docked && chatOpen && dockSide === "left" && !mobile ? dockWidth + 16 : margin;
+    const right = docked && chatOpen && dockSide === "right" && !mobile ? dockWidth + 16 : margin;
+    const top = mobile ? 60 : 64;
+    const bottom = onVideo ? (mobile ? 92 : 116) : margin;
+    return { left, right, top, bottom };
+  }, [chatOpen, dockSide, dockWidth, docked, onVideo]);
+
+  const clampCoords = useCallback((next: Coords): Coords => {
+    const rect = rootRef.current?.getBoundingClientRect();
+    const width = rect?.width || 300;
+    const height = rect?.height || 200;
+    const safe = getSafeBounds();
+    const maxX = Math.max(safe.left, window.innerWidth - width - safe.right);
+    const maxY = Math.max(safe.top, window.innerHeight - height - safe.bottom);
+    return {
+      x: Math.min(maxX, Math.max(safe.left, Math.round(next.x))),
+      y: Math.min(maxY, Math.max(safe.top, Math.round(next.y)))
+    };
+  }, [getSafeBounds]);
+
+  // Reset transient UI state when returning to idle.
+  useEffect(() => {
+    if (!call) {
+      setCollapsed(false);
+      setTrayOpen(false);
+    }
+  }, [call]);
+
+  // Sync active track device IDs after capture starts so dropdowns reflect the live devices.
+  useEffect(() => {
+    if (!state.local) return;
+    const activeAudio = state.local.getAudioTracks()[0]?.getSettings?.().deviceId;
+    const activeVideo = state.local.getVideoTracks()[0]?.getSettings?.().deviceId;
+    if (activeAudio && !audioId) setAudioId(activeAudio);
+    if (activeVideo && !videoId) setVideoId(activeVideo);
+  }, [state.local, audioId, videoId]);
+
+  // Auto-dismiss ended status notices after a calm interval.
+  useEffect(() => {
+    if (phase !== "ended" || statusDismissed || !state.status) return;
+    const isError = /fail|unavailable|unable|closed/i.test(state.status);
+    const timer = setTimeout(() => session.dismissStatus(), isError ? 9000 : 5000);
+    return () => clearTimeout(timer);
+  }, [phase, statusDismissed, state.status, session]);
+
+  // Keep custom coordinates clamped when viewport, dock, or video state changes.
+  useEffect(() => {
+    if (!coords) return;
+    const sync = () => setCoords((prev) => (prev ? clampCoords(prev) : null));
+    window.addEventListener("resize", sync);
+    sync();
+    return () => window.removeEventListener("resize", sync);
+  }, [coords !== null, clampCoords]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep the persistent remote audio sink synced with independent call volume & mute controls.
+  useEffect(() => {
+    const el = remoteAudioRef.current;
+    if (!el) return;
+    applyAudioLevel(el, volumes.callMuted, volumes.callVolume);
+    syncMediaElement(el, remoteAudioStream);
+  }, [remoteAudioStream, volumes.callVolume, volumes.callMuted]);
+
+  useEffect(() => {
+    if (localVideoRef.current && localVideoRef.current.srcObject !== state.local) {
+      localVideoRef.current.srcObject = state.local;
+    }
+  }, [state.local, collapsed, localTracks.videoActive]);
+
+  useEffect(() => {
+    const el = remoteVideoRef.current;
+    if (!el) return;
+    el.muted = true;
+    syncMediaElement(el, remoteVideoStream);
+  }, [remoteVideoStream, collapsed, remoteTracks.videoUnmuted]);
+
+  useEffect(() => () => {
+    detachMediaElement(remoteVideoRef.current);
+    detachMediaElement(remoteAudioRef.current);
+  }, []);
+
+  const bindLocalVideo = useCallback((el: HTMLVideoElement | null) => {
+    localVideoRef.current = el;
+    if (el && el.srcObject !== state.local) el.srcObject = state.local;
+  }, [state.local]);
+
+  const bindRemoteVideo = useCallback((el: HTMLVideoElement | null) => {
+    const prev = remoteVideoRef.current;
+    if (prev && prev !== el) detachMediaElement(prev);
+    remoteVideoRef.current = el;
+    if (!el) return;
+    el.muted = true;
+    syncMediaElement(el, remoteMediaRef.current.videoStream);
+  }, []);
+
+  const bindRemoteAudio = useCallback((el: HTMLAudioElement | null) => {
+    const prev = remoteAudioRef.current;
+    if (prev && prev !== el) detachMediaElement(prev);
+    remoteAudioRef.current = el;
+    if (!el) return;
+    const { audioStream, callMuted, callVolume } = remoteMediaRef.current;
+    applyAudioLevel(el, callMuted, callVolume);
+    syncMediaElement(el, audioStream);
+  }, []);
+
+  const chooseCorner = useCallback((next: CallCorner) => {
+    setCorner(next);
+    setCoords(null);
+    saveCorner(next);
+  }, []);
+
+  const onDragDown = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragRef.current = { startX: event.clientX, startY: event.clientY, originX: rect.left, originY: rect.top };
+    setDragging(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const onDragMove = (event: React.PointerEvent<HTMLElement>) => {
+    if (!dragRef.current) return;
+    const dx = event.clientX - dragRef.current.startX;
+    const dy = event.clientY - dragRef.current.startY;
+    setCoords(clampCoords({ x: dragRef.current.originX + dx, y: dragRef.current.originY + dy }));
+  };
+
+  const onDragUp = (event: React.PointerEvent<HTMLElement>) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setDragging(false);
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      /* already released */
+    }
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const safe = getSafeBounds();
+    const nearLeft = Math.abs(rect.left - safe.left) < 22;
+    const nearRight = Math.abs(window.innerWidth - rect.right - safe.right) < 22;
+    const nearTop = Math.abs(rect.top - safe.top) < 22;
+    const nearBottom = Math.abs(window.innerHeight - rect.bottom - safe.bottom) < 22;
+    if ((nearLeft || nearRight) && (nearTop || nearBottom)) {
+      chooseCorner(`${nearTop ? "top" : "bottom"}-${nearLeft ? "left" : "right"}` as CallCorner);
+    }
+  };
+
+  const onHandleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    const key = event.key;
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home"].includes(key) && key.toLowerCase() !== "r") {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (key === "Home" || key.toLowerCase() === "r") {
+      chooseCorner(dockSide === "right" ? "top-left" : "top-right");
+      return;
+    }
+    if (event.shiftKey) {
+      const top = corner.startsWith("top");
+      const left = corner.endsWith("left");
+      const nextTop = key === "ArrowUp" ? true : key === "ArrowDown" ? false : top;
+      const nextLeft = key === "ArrowLeft" ? true : key === "ArrowRight" ? false : left;
+      chooseCorner(`${nextTop ? "top" : "bottom"}-${nextLeft ? "left" : "right"}` as CallCorner);
+      return;
+    }
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const step = 24;
+    const dx = key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0;
+    const dy = key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0;
+    setCoords(clampCoords({ x: rect.left + dx, y: rect.top + dy }));
+  };
+
+  if (!session.enabled) return null;
+  if (phase === "idle" || (phase === "ended" && statusDismissed)) return null;
+
+  const safe = getSafeBounds();
+  const placementStyle: CSSProperties = coords
+    ? { left: coords.x, top: coords.y, right: "auto", bottom: "auto" }
+    : {
+        top: corner.startsWith("top") ? safe.top : "auto",
+        bottom: corner.startsWith("bottom") ? safe.bottom : "auto",
+        left: corner.endsWith("left") ? safe.left : "auto",
+        right: corner.endsWith("right") ? safe.right : "auto"
+      };
+
+  if (phase === "ended") {
+    return (
+      <aside
+        ref={rootRef}
+        className="jc-call jc-surface jc-call-notice"
+        data-corner={corner}
+        data-custom-pos={coords ? "1" : "0"}
+        style={placementStyle}
+        aria-label="Call status"
+      >
+        <output className="jc-call-status-text" aria-live="polite">{state.status}</output>
+        <button className="jc-ib" type="button" aria-label="Dismiss call notice" onClick={session.dismissStatus}>
+          <Icon name="x" />
+        </button>
+      </aside>
+    );
+  }
+
+  const label = statusLabel(phase, state.status);
+  const activeCall = phase === "connecting" || phase === "connected" || phase === "reconnecting";
+
   return (
-    <aside className="jc-call" aria-label="Video call">
-      <strong>Video call · Lab</strong>
-      {state.status && <output aria-live="polite">{state.status}</output>}
-      {!call && state.peers.map(peer => (
-        <button type="button" key={peer.sessionId} disabled={state.busy}
-          onClick={() => void client.current?.invite(peer.sessionId)}>Invite {peer.name}</button>
-      ))}
-      {call && !call.accepted && (
-        <>
-          <span>{call.initiator ? `Invited ${call.peerName}` : `Invitation from ${call.peerName}`}</span>
-          {!call.initiator && <button type="button" disabled={state.busy} onClick={() => void client.current?.accept()}>Accept</button>}
-          <button type="button" onClick={() => void client.current?.end(!call.initiator)}>{call.initiator ? "Cancel invite" : "Decline"}</button>
-        </>
+    <aside
+      ref={rootRef}
+      className={"jc-call jc-surface" + (collapsed && activeCall ? " collapsed" : "")}
+      data-phase={phase}
+      data-corner={corner}
+      data-custom-pos={coords ? "1" : "0"}
+      data-dragging={dragging ? "1" : "0"}
+      style={placementStyle}
+      aria-label="Video call"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && trayOpen) {
+          event.stopPropagation();
+          setTrayOpen(false);
+        }
+      }}
+    >
+      {nativeFullscreen && (
+        <div className="jc-call-banner" role="status">
+          Native video fullscreen hides call controls on this browser. Exit fullscreen to adjust camera, mic, or call volume.
+        </div>
       )}
-      {call?.accepted && (
+
+      {phase === "incoming" && (
+        <div className="jc-call-invite">
+          <div className="jc-call-peer" onPointerDown={onDragDown} onPointerMove={onDragMove} onPointerUp={onDragUp} onPointerCancel={onDragUp}>
+            <Avatar name={peerName || "?"} />
+            <div className="jc-call-meta">
+              <b>{peerName || "Someone"}</b>
+              <output aria-live="polite">Incoming video call</output>
+            </div>
+          </div>
+          <div className="jc-call-actions">
+            <button className="jc-call-btn accept" type="button" disabled={state.busy} onClick={() => void session.accept()}>
+              <Icon name="phone" />
+              <span>Accept</span>
+            </button>
+            <button className="jc-call-btn decline" type="button" disabled={state.busy} onClick={() => void session.end(true)}>
+              <Icon name="phoneOff" />
+              <span>Decline</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(phase === "initiating" || phase === "inviting") && (
+        <div className="jc-call-invite">
+          <div className="jc-call-peer" onPointerDown={onDragDown} onPointerMove={onDragMove} onPointerUp={onDragUp} onPointerCancel={onDragUp}>
+            <Avatar name={peerName || "?"} />
+            <div className="jc-call-meta">
+              <b>Calling {peerName}</b>
+              <output aria-live="polite">{label}</output>
+            </div>
+          </div>
+          <div className="jc-call-actions">
+            <button className="jc-call-btn decline" type="button" onClick={() => void session.end(false)}>
+              <Icon name="phoneOff" />
+              <span>Cancel</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {phase === "precapture" && (
+        <div className="jc-call-setup">
+          <div className="jc-call-head" onPointerDown={onDragDown} onPointerMove={onDragMove} onPointerUp={onDragUp} onPointerCancel={onDragUp}>
+            <div className="jc-call-title">
+              <span className="jc-call-dot" data-state="precapture" aria-hidden="true" />
+              <b>{peerName}</b>
+              <output className="jc-call-badge" aria-live="polite">{label}</output>
+            </div>
+            <button
+              className="jc-ib jc-call-drag"
+              type="button"
+              aria-label="Move call overlay. Use arrow keys to reposition."
+              title="Drag or use arrow keys to move"
+              onKeyDown={onHandleKeyDown}
+              onKeyUp={stopKey}
+            >
+              <Icon name="move" />
+            </button>
+          </div>
+
+          <p className="jc-call-note">
+            Camera and microphone are off. Choose your devices and allow access to share audio and video.
+          </p>
+
+          {state.status && (
+            <output className="jc-call-alert" aria-live="polite">
+              {state.status}
+            </output>
+          )}
+
+          {(devices.audioInputs.length > 0 || devices.videoInputs.length > 0) && (
+            <div className="jc-call-devices">
+              {devices.audioInputs.length > 0 && (
+                <label className="jc-call-field">
+                  <span>Microphone</span>
+                  <select
+                    aria-label="Microphone"
+                    value={audioId}
+                    disabled={state.busy}
+                    onKeyDown={stopKey}
+                    onKeyUp={stopKey}
+                    onChange={(event) => setAudioId(event.target.value)}
+                  >
+                    <option value="">Default microphone</option>
+                    {devices.audioInputs.map((device) => (
+                      <option key={device.deviceId} value={device.deviceId}>{device.label}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {devices.videoInputs.length > 0 && (
+                <label className="jc-call-field">
+                  <span>Camera</span>
+                  <select
+                    aria-label="Camera"
+                    value={videoId}
+                    disabled={state.busy}
+                    onKeyDown={stopKey}
+                    onKeyUp={stopKey}
+                    onChange={(event) => setVideoId(event.target.value)}
+                  >
+                    <option value="">Default camera</option>
+                    {devices.videoInputs.map((device) => (
+                      <option key={device.deviceId} value={device.deviceId}>{device.label}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+
+          <div className="jc-call-actions">
+            <button
+              className="jc-call-btn primary"
+              type="button"
+              disabled={state.busy}
+              onClick={() => void session.startMedia({ audio: audioId || undefined, video: videoId || undefined })}
+            >
+              <Icon name="video" />
+              <span>{state.busy ? "Starting…" : "Start camera & mic"}</span>
+            </button>
+            <button className="jc-call-btn decline" type="button" onClick={() => void session.end(false)}>
+              <Icon name="phoneOff" />
+              <span>End</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeCall && (
         <>
-          {!state.local && (
-            <>
-              <label>Connection
-                <select value={route} disabled={state.busy} onChange={event => setRoute(event.target.value as CallRoute)}>
-                  <option value="auto">Automatic</option>
-                  <option value="direct">Direct only</option>
-                  <option value="relay-udp">Force TURN UDP</option>
-                  <option value="relay-tls">Force TURN TLS</option>
-                </select>
-              </label>
-              <button type="button" disabled={state.busy} onClick={() => void client.current?.startMedia(route)}>Start camera and microphone</button>
-            </>
-          )}
-          {state.local && (
-            <>
-              <div className="jc-call-feeds">
-                <video aria-label="Local video" ref={local} autoPlay muted playsInline />
-                <video aria-label="Remote video" ref={remote} autoPlay playsInline controls />
+          {/* Keep the remote video stage and persistent audio sink mounted across collapse. */}
+          <div className={"jc-call-stage" + (collapsed ? " is-hidden" : "")} aria-hidden={collapsed || undefined}>
+            <video className="jc-call-remote" ref={bindRemoteVideo} aria-label={`Remote video from ${peerName}`} autoPlay muted playsInline />
+            {!remoteTracks.videoUnmuted && (
+              <div className="jc-call-placeholder">
+                <Avatar name={peerName || "?"} />
+                <span>{remoteTracks.videoActive ? "Connecting video…" : "Camera off"}</span>
               </div>
-              <button type="button" disabled={state.busy} onClick={() => void client.current?.toggle("audio")}>
-                {state.local.getAudioTracks().length ? "Turn microphone off" : "Turn microphone on"}
+            )}
+            {localTracks.videoActive ? (
+              <video className="jc-call-local" ref={bindLocalVideo} aria-label="Local camera preview" autoPlay muted playsInline />
+            ) : (
+              <div className="jc-call-local-off" aria-label="Local camera off">
+                <Icon name="videoOff" />
+                <span>Cam off</span>
+              </div>
+            )}
+          </div>
+
+          {collapsed ? (
+            <div className="jc-call-pill" onPointerDown={onDragDown} onPointerMove={onDragMove} onPointerUp={onDragUp} onPointerCancel={onDragUp}>
+              <span className="jc-call-dot" data-state={phase} aria-hidden="true" />
+              <div className="jc-call-pill-info">
+                <b>{peerName}</b>
+                <output aria-live="polite">
+                  {phase === "reconnecting" ? label : `${localTracks.audioActive ? "Mic on" : "Mic muted"} · ${localTracks.videoActive ? "Cam on" : "Cam off"}`}
+                </output>
+              </div>
+              <button
+                className="jc-call-icon"
+                type="button"
+                aria-label={localTracks.audioActive ? "Turn microphone off" : "Turn microphone on"}
+                aria-pressed={localTracks.audioActive}
+                data-active={localTracks.audioActive ? "1" : "0"}
+                disabled={state.busy}
+                onClick={() => void session.toggle("audio", audioId || undefined)}
+              >
+                <Icon name={localTracks.audioActive ? "mic" : "micOff"} />
               </button>
-              <button type="button" disabled={state.busy} onClick={() => void client.current?.toggle("video")}>
-                {state.local.getVideoTracks().length ? "Turn camera off" : "Turn camera on"}
+              <button
+                className="jc-call-icon"
+                type="button"
+                aria-label={localTracks.videoActive ? "Turn camera off" : "Turn camera on"}
+                aria-pressed={localTracks.videoActive}
+                data-active={localTracks.videoActive ? "1" : "0"}
+                disabled={state.busy}
+                onClick={() => void session.toggle("video", videoId || undefined)}
+              >
+                <Icon name={localTracks.videoActive ? "video" : "videoOff"} />
               </button>
+              <button
+                className="jc-call-icon"
+                type="button"
+                aria-label="Expand call overlay"
+                aria-expanded="false"
+                onClick={() => setCollapsed(false)}
+              >
+                <Icon name="maximize" />
+              </button>
+              <button className="jc-call-icon danger" type="button" aria-label="End call" onClick={() => void session.end()}>
+                <Icon name="phoneOff" />
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="jc-call-head" onPointerDown={onDragDown} onPointerMove={onDragMove} onPointerUp={onDragUp} onPointerCancel={onDragUp}>
+                <div className="jc-call-title">
+                  <span className="jc-call-dot" data-state={phase} aria-hidden="true" />
+                  <b>{peerName}</b>
+                  <output className="jc-call-badge" data-state={phase} aria-live="polite">{label}</output>
+                </div>
+                <div className="jc-call-head-actions">
+                  <span className="jc-call-cap" data-live={localTracks.audioActive ? "1" : "0"} title={localTracks.audioActive ? "Microphone live" : "Microphone off"}>
+                    <Icon name={localTracks.audioActive ? "mic" : "micOff"} />
+                  </span>
+                  <span className="jc-call-cap" data-live={localTracks.videoActive ? "1" : "0"} title={localTracks.videoActive ? "Camera live" : "Camera off"}>
+                    <Icon name={localTracks.videoActive ? "video" : "videoOff"} />
+                  </span>
+                  <button
+                    className="jc-ib jc-call-drag"
+                    type="button"
+                    aria-label="Move call overlay. Use arrow keys to reposition."
+                    title="Drag or use arrow keys to move"
+                    onKeyDown={onHandleKeyDown}
+                    onKeyUp={stopKey}
+                  >
+                    <Icon name="move" />
+                  </button>
+                  <button
+                    className="jc-ib"
+                    type="button"
+                    aria-label="Collapse call overlay"
+                    aria-expanded="true"
+                    title="Collapse"
+                    onClick={() => { setTrayOpen(false); setCollapsed(true); }}
+                  >
+                    <Icon name="minimize" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="jc-call-controls">
+                <button
+                  className="jc-call-icon"
+                  type="button"
+                  aria-label={localTracks.audioActive ? "Turn microphone off" : "Turn microphone on"}
+                  aria-pressed={localTracks.audioActive}
+                  data-active={localTracks.audioActive ? "1" : "0"}
+                  disabled={state.busy}
+                  onClick={() => void session.toggle("audio", audioId || undefined)}
+                >
+                  <Icon name={localTracks.audioActive ? "mic" : "micOff"} />
+                </button>
+                <button
+                  className="jc-call-icon"
+                  type="button"
+                  aria-label={localTracks.videoActive ? "Turn camera off" : "Turn camera on"}
+                  aria-pressed={localTracks.videoActive}
+                  data-active={localTracks.videoActive ? "1" : "0"}
+                  disabled={state.busy}
+                  onClick={() => void session.toggle("video", videoId || undefined)}
+                >
+                  <Icon name={localTracks.videoActive ? "video" : "videoOff"} />
+                </button>
+                <button
+                  className="jc-call-icon"
+                  type="button"
+                  aria-label="Audio levels, devices, and placement"
+                  aria-expanded={trayOpen}
+                  data-active={trayOpen ? "1" : undefined}
+                  onClick={() => setTrayOpen((open) => !open)}
+                >
+                  <Icon name={volumes.callMuted || volumes.callVolume === 0 ? "volumeOff" : "volume"} />
+                </button>
+                <button className="jc-call-icon danger" type="button" aria-label="End call" onClick={() => void session.end()}>
+                  <Icon name="phoneOff" />
+                </button>
+              </div>
+
+              {trayOpen && (
+                <div className="jc-call-popover" role="region" aria-label="Call audio, devices, and placement">
+                  <div className="jc-call-vol">
+                    <button
+                      className="jc-ib"
+                      type="button"
+                      aria-label={volumes.callMuted ? "Unmute call audio" : "Mute call audio"}
+                      aria-pressed={volumes.callMuted}
+                      onClick={volumes.toggleCallMute}
+                    >
+                      <Icon name={volumes.callMuted || volumes.callVolume === 0 ? "volumeOff" : "volume"} />
+                    </button>
+                    <label>
+                      <span>Call</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={volumes.callMuted ? 0 : volumes.callVolume}
+                        aria-label="Call volume"
+                        disabled={!volumes.canAdjustVolume}
+                        onKeyDown={stopKey}
+                        onKeyUp={stopKey}
+                        onChange={(event) => volumes.setCallVolume(Number(event.target.value))}
+                      />
+                    </label>
+                    <span className="jc-call-pct">{volumes.callMuted ? "Muted" : `${volumes.callVolume}%`}</span>
+                  </div>
+
+                  {volumes.hasMovie ? (
+                    <div className="jc-call-vol">
+                      <button
+                        className="jc-ib"
+                        type="button"
+                        aria-label={volumes.movieMuted ? "Unmute movie audio" : "Mute movie audio"}
+                        aria-pressed={volumes.movieMuted}
+                        onClick={volumes.toggleMovieMute}
+                      >
+                        <Icon name="film" />
+                      </button>
+                      <label>
+                        <span>Movie</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={volumes.movieMuted ? 0 : volumes.movieVolume}
+                          aria-label="Movie volume"
+                          disabled={!volumes.canAdjustVolume}
+                          onKeyDown={stopKey}
+                          onKeyUp={stopKey}
+                          onChange={(event) => volumes.setMovieVolume(Number(event.target.value))}
+                        />
+                      </label>
+                      <span className="jc-call-pct">{volumes.movieMuted ? "Muted" : `${volumes.movieVolume}%`}</span>
+                    </div>
+                  ) : (
+                    <p className="jc-call-hint">Movie volume appears here during video playback.</p>
+                  )}
+
+                  {!volumes.canAdjustVolume && (
+                    <p className="jc-call-hint">This browser restricts volume sliders; use mute or hardware volume buttons.</p>
+                  )}
+
+                  {devices.audioInputs.length > 0 && (
+                    <label className="jc-call-field">
+                      <span>Microphone</span>
+                      <select
+                        aria-label="Microphone"
+                        value={audioId}
+                        disabled={state.busy}
+                        onKeyDown={stopKey}
+                        onKeyUp={stopKey}
+                        onChange={(event) => {
+                          const next = event.target.value;
+                          setAudioId(next);
+                          void session.selectDevice("audio", next);
+                        }}
+                      >
+                        <option value="">Default microphone</option>
+                        {devices.audioInputs.map((device) => (
+                          <option key={device.deviceId} value={device.deviceId}>{device.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {devices.videoInputs.length > 0 && (
+                    <label className="jc-call-field">
+                      <span>Camera</span>
+                      <select
+                        aria-label="Camera"
+                        value={videoId}
+                        disabled={state.busy}
+                        onKeyDown={stopKey}
+                        onKeyUp={stopKey}
+                        onChange={(event) => {
+                          const next = event.target.value;
+                          setVideoId(next);
+                          void session.selectDevice("video", next);
+                        }}
+                      >
+                        <option value="">Default camera</option>
+                        {devices.videoInputs.map((device) => (
+                          <option key={device.deviceId} value={device.deviceId}>{device.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  <div className="jc-call-corners" role="group" aria-label="Overlay corner placement">
+                    <span>Corner</span>
+                    <div className="jc-seg">
+                      {cornerLabels.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-label={item.label}
+                          aria-pressed={!coords && corner === item.id}
+                          onClick={() => chooseCorner(item.id)}
+                        >
+                          {item.short}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </>
           )}
-          <button type="button" onClick={() => void client.current?.end()}>Hang up</button>
+          <audio className="jc-call-remote-audio" ref={bindRemoteAudio} autoPlay playsInline />
         </>
       )}
     </aside>
