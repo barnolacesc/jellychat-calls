@@ -51,7 +51,7 @@ public class JellyChatEventsController : ControllerBase
             return BadRequest("Request body is required.");
         }
 
-        if (!_callerResolver.TryResolve(User, Request.Headers, request.SenderSessionId, out var caller, out int status, out string error))
+        if (!_callerResolver.TryResolve(User, request.SenderSessionId, out var caller, out int status, out string error))
         {
             return StatusCode(status, error);
         }
@@ -102,7 +102,7 @@ public class JellyChatEventsController : ControllerBase
             return BadRequest("afterSequence must be zero or greater.");
         }
 
-        if (!_callerResolver.TryResolve(User, Request.Headers, senderSessionId, out var caller, out int status, out string error))
+        if (!_callerResolver.TryResolve(User, senderSessionId, out var caller, out int status, out string error))
         {
             return StatusCode(status, error);
         }

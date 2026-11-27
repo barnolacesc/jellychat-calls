@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using Jellyfin.Data.Queries;
+using MediaBrowser.Controller.Devices;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
 using Microsoft.AspNetCore.Http;
@@ -13,6 +15,13 @@ namespace Jellyfin.Plugin.JellyChat.Infrastructure;
 /// </summary>
 public sealed class JellyChatCallerResolver
 {
+    private const string UserIdClaim = "Jellyfin-UserId";
+    private const string TokenClaim = "Jellyfin-Token";
+    private const string ApiKeyClaim = "Jellyfin-IsApiKey";
+    private const string DeviceIdClaim = "Jellyfin-DeviceId";
+    private const string ClientClaim = "Jellyfin-Client";
+
+    private readonly IDeviceManager _deviceManager;
     private readonly ISessionManager _sessionManager;
     private readonly IUserManager _userManager;
     private readonly JellyChatSyncPlayStateResolver _syncPlayStateResolver;
@@ -20,14 +29,17 @@ public sealed class JellyChatCallerResolver
     /// <summary>
     /// Initializes a new instance of the <see cref="JellyChatCallerResolver"/> class.
     /// </summary>
+    /// <param name="deviceManager">The Jellyfin device and token registry.</param>
     /// <param name="sessionManager">The Jellyfin session manager.</param>
     /// <param name="userManager">The Jellyfin user manager.</param>
     /// <param name="syncPlayStateResolver">The SyncPlay state resolver.</param>
     public JellyChatCallerResolver(
+        IDeviceManager deviceManager,
         ISessionManager sessionManager,
         IUserManager userManager,
         JellyChatSyncPlayStateResolver syncPlayStateResolver)
     {
+        _deviceManager = deviceManager;
         _sessionManager = sessionManager;
         _userManager = userManager;
         _syncPlayStateResolver = syncPlayStateResolver;
@@ -37,7 +49,6 @@ public sealed class JellyChatCallerResolver
     /// Resolves the caller. On failure returns the HTTP status and message to send back.
     /// </summary>
     /// <param name="user">The request principal.</param>
-    /// <param name="headers">The request headers.</param>
     /// <param name="preferredSessionId">An optional session id sent by the client.</param>
     /// <param name="caller">The resolved caller.</param>
     /// <param name="status">The HTTP status on failure.</param>
@@ -45,7 +56,6 @@ public sealed class JellyChatCallerResolver
     /// <returns>True when the caller was resolved.</returns>
     internal bool TryResolve(
         ClaimsPrincipal user,
-        IHeaderDictionary headers,
         string? preferredSessionId,
         out JellyChatCaller caller,
         out int status,
@@ -55,15 +65,39 @@ public sealed class JellyChatCallerResolver
         status = StatusCodes.Status200OK;
         error = string.Empty;
 
-        Guid userId = ResolveUserId(user);
-        if (userId == Guid.Empty)
+        string? token = user.FindFirst(TokenClaim)?.Value;
+        if (user.Identity?.IsAuthenticated != true
+            || !Guid.TryParse(user.FindFirst(UserIdClaim)?.Value, out Guid userId)
+            || userId == Guid.Empty
+            || !bool.TryParse(user.FindFirst(ApiKeyClaim)?.Value, out bool isApiKey)
+            || isApiKey
+            || string.IsNullOrWhiteSpace(token))
         {
-            status = StatusCodes.Status400BadRequest;
-            error = "Could not resolve current user id.";
+            status = StatusCodes.Status401Unauthorized;
+            error = "A Jellyfin user session is required.";
             return false;
         }
 
-        var session = ResolveSession(_sessionManager.Sessions.ToList(), userId, ResolveDeviceId(user, headers), preferredSessionId);
+        // Recheck the registry on every resolution, including after a long poll wakes.
+        var devices = _deviceManager.GetDevices(new DeviceQuery { AccessToken = token, Limit = 2 }).Items;
+        if (devices.Count != 1 || devices[0].UserId != userId)
+        {
+            status = StatusCodes.Status401Unauthorized;
+            error = "The Jellyfin credential is no longer valid.";
+            return false;
+        }
+
+        var device = devices[0];
+        // Jellyfin fills missing claims from the device but also accepts client-supplied
+        // values. Use those claims only to reject conflicts with the canonical record.
+        if (!MatchesDevice(user, device.DeviceId, device.AppName))
+        {
+            status = StatusCodes.Status403Forbidden;
+            error = "The request does not match the authenticated Jellyfin device.";
+            return false;
+        }
+
+        var session = ResolveSession(_sessionManager.Sessions, userId, device.DeviceId, device.AppName, preferredSessionId);
         if (session is null)
         {
             status = StatusCodes.Status409Conflict;
@@ -116,79 +150,35 @@ public sealed class JellyChatCallerResolver
             && !string.Equals(trimmed, bool.FalseString, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static Guid ResolveUserId(ClaimsPrincipal user)
+    internal static bool MatchesDevice(ClaimsPrincipal user, string deviceId, string client)
     {
-        string? claim = user.Claims
-            .FirstOrDefault(static claim => string.Equals(claim.Type, "Jellyfin-UserId", StringComparison.OrdinalIgnoreCase))?.Value;
-        return Guid.TryParse(claim, out Guid userId) ? userId : Guid.Empty;
+        return !string.IsNullOrWhiteSpace(deviceId)
+            && !string.IsNullOrWhiteSpace(client)
+            && string.Equals(user.FindFirst(DeviceIdClaim)?.Value, deviceId, StringComparison.Ordinal)
+            && string.Equals(user.FindFirst(ClientClaim)?.Value, client, StringComparison.Ordinal);
     }
 
-    private static SessionInfo? ResolveSession(List<SessionInfo> sessions, Guid userId, string deviceId, string? preferredSessionId)
+    internal static SessionInfo? ResolveSession(
+        IEnumerable<SessionInfo> sessions,
+        Guid userId,
+        string deviceId,
+        string client,
+        string? preferredSessionId)
     {
-        var own = sessions.Where(session => session.UserId == userId).ToList();
-        if (!string.IsNullOrWhiteSpace(preferredSessionId))
-        {
-            var preferred = own.FirstOrDefault(session => string.Equals(session.Id, preferredSessionId, StringComparison.Ordinal));
-            if (preferred is not null
-                && (deviceId.Length == 0
-                    ? own.Count == 1
-                    : string.Equals(preferred.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase)))
-            {
-                return preferred;
-            }
-        }
+        // Jellyfin keys live sessions by user, device and client. The hint must
+        // match the single canonical live session and cannot select a session.
+        var matches = sessions.Where(session =>
+            session.UserId == userId
+            && session.IsActive
+            && string.Equals(session.DeviceId, deviceId, StringComparison.Ordinal)
+            && string.Equals(session.Client, client, StringComparison.Ordinal))
+            .Take(2)
+            .ToList();
 
-        if (deviceId.Length > 0)
-        {
-            var byDevice = own.Where(session => string.Equals(session.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (byDevice.Count > 0)
-            {
-                return byDevice.Count == 1 ? byDevice[0] : byDevice.OrderByDescending(static session => session.LastActivityDate).First();
-            }
-        }
-
-        return own.Count == 1 ? own[0] : null;
-    }
-
-    private static string ResolveDeviceId(ClaimsPrincipal user, IHeaderDictionary headers)
-    {
-        string? claim = user.Claims
-            .FirstOrDefault(static claim => claim.Type.Contains("DeviceId", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(claim.Value))?.Value;
-        if (claim is not null)
-        {
-            return claim.Trim();
-        }
-
-        foreach (string headerName in new[] { "X-Emby-Authorization", "Authorization" })
-        {
-            string deviceId = ReadHeaderParameter(headers[headerName].ToString(), "DeviceId");
-            if (deviceId.Length > 0)
-            {
-                return deviceId;
-            }
-        }
-
-        return string.Empty;
-    }
-
-    private static string ReadHeaderParameter(string headerValue, string key)
-    {
-        string header = headerValue.Trim();
-        const string Prefix = "MediaBrowser ";
-        if (header.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
-        {
-            header = header[Prefix.Length..];
-        }
-
-        foreach (string part in header.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            string[] pieces = part.Split('=', 2, StringSplitOptions.TrimEntries);
-            if (pieces.Length == 2 && string.Equals(pieces[0], key, StringComparison.OrdinalIgnoreCase))
-            {
-                return pieces[1].Trim('"');
-            }
-        }
-
-        return string.Empty;
+        return matches.Count == 1
+            && (string.IsNullOrEmpty(preferredSessionId)
+                || string.Equals(matches[0].Id, preferredSessionId, StringComparison.Ordinal))
+            ? matches[0]
+            : null;
     }
 }

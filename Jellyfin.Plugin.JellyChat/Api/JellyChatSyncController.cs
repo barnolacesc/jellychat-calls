@@ -66,7 +66,7 @@ public class JellyChatSyncController : ControllerBase
         while (true)
         {
             Task change = _eventStore.ChangeToken;
-            if (!_callerResolver.TryResolve(User, Request.Headers, senderSessionId, out var caller, out int status, out string error))
+            if (!_callerResolver.TryResolve(User, senderSessionId, out var caller, out int status, out string error))
             {
                 return StatusCode(status, error);
             }

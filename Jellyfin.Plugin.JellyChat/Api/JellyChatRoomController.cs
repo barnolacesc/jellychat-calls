@@ -42,7 +42,7 @@ public class JellyChatRoomController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public ActionResult<JellyChatRoomInfo> GetRoom([FromQuery] string? senderSessionId)
     {
-        if (!_callerResolver.TryResolve(User, Request.Headers, senderSessionId, out var caller, out int status, out string error))
+        if (!_callerResolver.TryResolve(User, senderSessionId, out var caller, out int status, out string error))
         {
             return StatusCode(status, error);
         }
@@ -172,7 +172,7 @@ public class JellyChatRoomController : ControllerBase
     {
         room = null!;
         failure = null;
-        if (!_callerResolver.TryResolve(User, Request.Headers, preferredSessionId, out caller, out int status, out string error))
+        if (!_callerResolver.TryResolve(User, preferredSessionId, out caller, out int status, out string error))
         {
             failure = StatusCode(status, error);
             return false;
