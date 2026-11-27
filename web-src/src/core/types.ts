@@ -5,6 +5,7 @@ export type Side = "left" | "right";
 export type MessageStyle = "bubbles" | "flat";
 
 export type ServerConfig = {
+  callsEnabled: boolean;
   theme: Theme;
   layout: Layout;
   messageSide: Side;

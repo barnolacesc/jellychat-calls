@@ -200,3 +200,23 @@ html[data-jc-dock="right"] :is(.videoPlayerContainer,.videoOsdBottom){right:var(
 html[data-jc-dock][data-jc-glass] .videoPlayerContainer{left:0!important;right:0!important}
 html[data-jc-dock="left"] :is(.videoPlayerContainer,.videoOsdBottom){left:var(--jc-dock,0)!important}
 html[data-jc-dock="left"] #reactRoot{margin-left:var(--jc-dock,0)}
+
+.jc-call {
+  position: fixed;
+  z-index: 1100;
+  left: 1rem;
+  bottom: 5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  max-width: min(24rem, calc(100vw - 2rem));
+  padding: .7rem;
+  border-radius: .5rem;
+  background: #1c1c25;
+  color: #fff;
+  pointer-events: auto;
+}
+.jc-call output, .jc-call-feeds { width: 100%; }
+.jc-call-feeds { display: flex; gap: .5rem; }
+.jc-call video { width: calc(50% - .25rem); aspect-ratio: 16/9; background: #101014; }

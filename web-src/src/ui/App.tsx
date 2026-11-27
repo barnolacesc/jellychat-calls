@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { currentUserId } from "../core/api";
 import { isEditable, portalTarget, syncPlayButton } from "../core/host";
 import type { PlaybackReport } from "../core/playback";
+import { CallPanel } from "./CallPanel";
 import { Dock } from "./Dock";
 import { Floating, type FloatMode } from "./Floating";
 import { ReactionOverlay } from "./ReactionOverlay";
@@ -20,7 +21,7 @@ type Latest = { name: string; text: string; recent: Array<{ name: string; text: 
 export function App() {
   const { room, prefs } = useServices();
   const roomState = useStore(room);
-  const { resolved } = useStore(prefs);
+  const { resolved, server } = useStore(prefs);
   const inGroup = !!roomState.room?.inGroup;
   const [mode, setMode] = useState<FloatMode>("quiet");
   const [unread, setUnread] = useState(0);
@@ -110,6 +111,7 @@ export function App() {
   const tree = (
     <div className="jc" onWheel={(event) => event.stopPropagation()} data-theme={resolved.theme} data-style={resolved.messageStyle} data-side={resolved.messageSide} data-layout={resolved.layout} data-corners={resolved.theme === "custom" ? resolved.customCorners : undefined} data-glass={resolved.theme === "custom" && resolved.customGlass ? "1" : undefined} style={{ ["--jc-w" as string]: resolved.width + "px" }}>
       <ReactionOverlay />
+      {server.callsEnabled && roomState.room?.inGroup && <CallPanel key={roomState.room.groupId} />}
       {floating ? (
         <Floating mode={mode} side={resolved.side} visible={player.onVideo && player.controls} unread={player.onVideo ? unread : 0} latest={latest} onOpen={openChat} onClose={closeChat} onActivity={() => { lastActivity.current = Date.now(); }} />
       ) : (
