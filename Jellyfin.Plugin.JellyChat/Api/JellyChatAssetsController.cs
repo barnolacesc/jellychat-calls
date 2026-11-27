@@ -63,7 +63,7 @@ public sealed class JellyChatAssetsController : ControllerBase
         {
             if (_logger.IsEnabled(LogLevel.Warning))
             {
-                _logger.LogWarning("JellyChat asset {AssetName} could not be found in embedded resources.", assetName);
+                _logger.LogWarning("JellyChat asset could not be found in embedded resources.");
             }
 
             return NotFound();

@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -101,7 +102,7 @@ public sealed class JellyChatWebInjectionMiddleware
                 html = await reader.ReadToEndAsync().ConfigureAwait(false);
             }
 
-            if (!TryInjectAssets(html, context.Request.Path.Value ?? string.Empty, ResolveAssetPathBase(context.Request), out string transformedHtml))
+            if (!TryInjectAssets(html, ResolveAssetPathBase(context.Request), out string transformedHtml))
             {
                 byte[] originalBytes = HtmlEncoding.GetBytes(html);
                 context.Response.ContentLength = originalBytes.Length;
@@ -113,10 +114,10 @@ public sealed class JellyChatWebInjectionMiddleware
             RewriteHtmlCacheHeaders(context.Response, responseBytes.Length);
             await originalBody.WriteAsync(responseBytes).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             context.Response.Body = originalBody;
-            _logger.LogError(ex, "Failed to inject JellyChat assets into Jellyfin Web HTML.");
+            _logger.LogError("Failed to inject JellyChat assets into Jellyfin Web HTML.");
             throw;
         }
         finally
@@ -150,15 +151,20 @@ public sealed class JellyChatWebInjectionMiddleware
         return contentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase);
     }
 
-    private bool TryInjectAssets(string html, string path, string assetPathBase, out string transformedHtml)
+    private bool TryInjectAssets(string html, string assetPathBase, out string transformedHtml)
     {
         transformedHtml = html;
+        if (assetPathBase.StartsWith("//", StringComparison.Ordinal) || assetPathBase.Contains('\\', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         int bodyIndex = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
         if (bodyIndex < 0)
         {
             if (_logger.IsEnabled(LogLevel.Warning))
             {
-                _logger.LogWarning("JellyChat could not inject assets into {Path} because </body> was not found.", path);
+                _logger.LogWarning("JellyChat could not inject assets because </body> was not found.");
             }
 
             return false;
@@ -170,7 +176,7 @@ public sealed class JellyChatWebInjectionMiddleware
         {
             if (_logger.IsEnabled(LogLevel.Warning))
             {
-                _logger.LogWarning("JellyChat could not inject assets into {Path} after removing stale marker blocks because </body> was not found.", path);
+                _logger.LogWarning("JellyChat could not inject assets after removing stale marker blocks because </body> was not found.");
             }
 
             return false;
@@ -247,8 +253,8 @@ public sealed class JellyChatWebInjectionMiddleware
 
     private static string BuildAssetUrl(string assetPathBase, string assetName, string encodedVersion)
     {
-        string normalizedPathBase = NormalizePathBase(assetPathBase);
-        return string.Concat(normalizedPathBase, "/JellyChat/Assets/", assetName, "?v=", encodedVersion);
+        string path = new PathString(assetPathBase).ToUriComponent();
+        return HtmlEncoder.Default.Encode(string.Concat(path, "/JellyChat/Assets/", assetName, "?v=", encodedVersion));
     }
 
     private static string RemoveExistingJellyChatAssets(string html)

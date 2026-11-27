@@ -41,4 +41,31 @@ public sealed class JellyChatWebInjectionMiddlewareTests
         Assert.DoesNotContain("custom.css?v=stale", html, StringComparison.Ordinal);
         Assert.Contains("data-jellychat-custom=\"true\" disabled", html, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("/base folder", true)]
+    [InlineData("//invalid", false)]
+    public async Task InjectsOnlySameOriginAssetUrls(string pathBase, bool inject)
+    {
+        var context = new DefaultHttpContext();
+        using var body = new MemoryStream();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/web/index.html";
+        context.Request.PathBase = pathBase;
+        context.Response.Body = body;
+        var middleware = new JellyChatWebInjectionMiddleware(
+            async request =>
+            {
+                request.Response.ContentType = "text/html";
+                await request.Response.WriteAsync("<html><body></body></html>");
+            },
+            new JellyChatAssetProvider(),
+            NullLogger<JellyChatWebInjectionMiddleware>.Instance);
+
+        await middleware.InvokeAsync(context);
+        string html = Encoding.UTF8.GetString(body.ToArray());
+
+        Assert.Equal(inject, html.Contains("/base%20folder/JellyChat/Assets/jellychat.js", StringComparison.Ordinal));
+        Assert.DoesNotContain("//invalid/JellyChat", html, StringComparison.Ordinal);
+    }
 }
