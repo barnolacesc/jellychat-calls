@@ -1,9 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using System.Reflection;
+using System.Threading;
 using MediaBrowser.Controller.SyncPlay;
 using MediaBrowser.Model.SyncPlay;
 
@@ -27,66 +26,64 @@ public sealed class JellyChatSyncPlayStateResolver
 
     internal JellyChatSyncPlayRoomResolution ResolveSession(string sessionId)
     {
-        object? map = GetSessionGroupMap();
-        if (map is null || map is not IEnumerable entries)
+        if (!TryGetMembers(out var map, out var groupsLock))
         {
             return new JellyChatSyncPlayRoomResolution(false, null);
         }
 
-        foreach (object entry in entries)
+        lock (groupsLock)
         {
-            object? key = ReadObjectMember(entry, "Key");
-            if (!string.Equals(Convert.ToString(key, CultureInfo.InvariantCulture), sessionId, StringComparison.OrdinalIgnoreCase))
+            try
             {
-                continue;
+                var group = map[sessionId];
+                if (group is null)
+                {
+                    return new JellyChatSyncPlayRoomResolution(true, null);
+                }
+
+                var snapshot = ReadRoomSnapshot(group);
+                return new JellyChatSyncPlayRoomResolution(snapshot is not null, snapshot);
             }
-
-            object? internalGroup = ReadObjectMember(entry, "Value");
-            return new JellyChatSyncPlayRoomResolution(true, internalGroup is null ? null : ReadRoomSnapshot(internalGroup));
+            catch (TargetInvocationException)
+            {
+                return new JellyChatSyncPlayRoomResolution(false, null);
+            }
         }
-
-        return new JellyChatSyncPlayRoomResolution(true, null);
     }
 
     internal bool TryGetActiveRooms(out IReadOnlyList<JellyChatSyncPlayRoomSnapshot> rooms)
     {
         rooms = [];
-        object? map = GetSessionGroupMap();
-        if (map is null || map is not IEnumerable entries)
+        if (!TryGetMembers(out var map, out var groupsLock))
         {
             return false;
         }
 
         try
         {
-            var internalGroups = new HashSet<object>(ReferenceEqualityComparer.Instance);
-            foreach (object entry in entries)
+            lock (groupsLock)
             {
-                object? internalGroup = ReadObjectMember(entry, "Value");
-                if (internalGroup is not null)
+                var groups = new HashSet<object>(ReferenceEqualityComparer.Instance);
+                var snapshots = new List<JellyChatSyncPlayRoomSnapshot>();
+                foreach (object? group in map.Values)
                 {
-                    internalGroups.Add(internalGroup);
+                    if (group is null || !groups.Add(group))
+                    {
+                        continue;
+                    }
+
+                    var snapshot = ReadRoomSnapshot(group);
+                    if (snapshot is null)
+                    {
+                        return false;
+                    }
+
+                    snapshots.Add(snapshot);
                 }
+
+                rooms = snapshots;
+                return true;
             }
-
-            var snapshots = new List<JellyChatSyncPlayRoomSnapshot>(internalGroups.Count);
-            foreach (object internalGroup in internalGroups)
-            {
-                var snapshot = ReadRoomSnapshot(internalGroup);
-                if (snapshot is null)
-                {
-                    return false;
-                }
-
-                snapshots.Add(snapshot);
-            }
-
-            rooms = snapshots;
-            return true;
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
         }
         catch (TargetInvocationException)
         {
@@ -94,10 +91,13 @@ public sealed class JellyChatSyncPlayStateResolver
         }
     }
 
-    private object? GetSessionGroupMap()
+    private bool TryGetMembers(out IDictionary map, out Lock groupsLock)
     {
-        var field = _syncPlayManager.GetType().GetField("_sessionToGroupMap", BindingFlags.Instance | BindingFlags.NonPublic);
-        return field?.GetValue(_syncPlayManager);
+        // Jellyfin 12.0–12.4 uses System.Threading.Lock for membership
+        // transitions and then takes the group monitor (never the reverse).
+        map = (ReadObjectMember(_syncPlayManager, "_sessionToGroupMap") as IDictionary)!;
+        groupsLock = (ReadObjectMember(_syncPlayManager, "_groupsLock") as Lock)!;
+        return map is not null && groupsLock is not null;
     }
 
     private static JellyChatSyncPlayRoomSnapshot? ReadRoomSnapshot(object internalGroup)
@@ -126,17 +126,25 @@ public sealed class JellyChatSyncPlayStateResolver
                 return null;
             }
 
-            var participants = new List<JellyChatSyncPlayParticipant>(dictionary.Count);
-            foreach (object participant in dictionary.Values)
+            if (groupInfo.GroupId == Guid.Empty)
             {
-                string sessionId = Convert.ToString(ReadObjectMember(participant, "SessionId"), CultureInfo.InvariantCulture) ?? string.Empty;
-                string userName = Convert.ToString(ReadObjectMember(participant, "UserName"), CultureInfo.InvariantCulture) ?? string.Empty;
-                object? rawUserId = ReadObjectMember(participant, "UserId");
-                Guid userId = rawUserId is Guid parsedUserId ? parsedUserId : Guid.Empty;
-                if (!string.IsNullOrWhiteSpace(sessionId) && userId != Guid.Empty)
+                return null;
+            }
+
+            var participants = new List<JellyChatSyncPlayParticipant>(dictionary.Count);
+            foreach (DictionaryEntry entry in dictionary)
+            {
+                if (entry.Key is not string key || string.IsNullOrWhiteSpace(key)
+                    || ReadObjectMember(entry.Value, "SessionId") is not string sessionId
+                    || !string.Equals(key, sessionId, StringComparison.Ordinal)
+                    || ReadObjectMember(entry.Value, "UserId") is not Guid userId
+                    || userId == Guid.Empty)
                 {
-                    participants.Add(new JellyChatSyncPlayParticipant(sessionId, userId, userName, participant));
+                    return null;
                 }
+
+                string userName = ReadObjectMember(entry.Value, "UserName") as string ?? string.Empty;
+                participants.Add(new JellyChatSyncPlayParticipant(sessionId, userId, userName, entry.Value!));
             }
 
             return new JellyChatSyncPlayRoomSnapshot(groupInfo.GroupId, groupInfo.GroupName, participants);

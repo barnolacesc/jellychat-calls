@@ -33,10 +33,7 @@ public sealed class JellyChatRoomLifecycleService : BackgroundService
         using var timer = new PeriodicTimer(ReconciliationInterval);
         do
         {
-            if (_syncPlayStateResolver.TryGetActiveRooms(out var rooms))
-            {
-                _eventStore.ReconcileActiveRooms(rooms);
-            }
+            _eventStore.ReconcileActiveRooms(_syncPlayStateResolver);
         }
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
     }

@@ -65,6 +65,18 @@ public sealed class JellyChatSettingsTests
     }
 
     [Fact]
+    public void RoomVersionIsOpaqueAndChangesWithRoomState()
+    {
+        var room = new JellyChatRoomInfo { GroupName = "private-name", Participants = ["private-user"] };
+        string version = JellyChatSyncController.ComputeVersion(room);
+
+        Assert.Matches("^[0-9A-F]{64}$", version);
+        Assert.Equal(version, JellyChatSyncController.ComputeVersion(room));
+        room.Authorized = true;
+        Assert.NotEqual(version, JellyChatSyncController.ComputeVersion(room));
+    }
+
+    [Fact]
     public void ChangeTokenCompletesWhenAnEventIsAdded()
     {
         var store = new JellyChatEventStore();
@@ -73,13 +85,14 @@ public sealed class JellyChatSettingsTests
             Guid.NewGuid(),
             "Night",
             [new JellyChatSyncPlayParticipant("session-1", userId, "alice", "session-1")]);
-        Task before = store.ChangeToken;
+        store.ReconcileActiveRooms([room]);
+        Task before = store.GetChangeToken(room.GroupId);
 
         Assert.False(before.IsCompleted);
         Assert.True(store.TryAddOrGet(room, new JellyChatEvent { Type = "chat.message", Text = "hi", SessionId = "session-1", UserId = userId, GroupId = room.GroupId }, out _));
 
         Assert.True(before.IsCompleted);
-        Assert.NotSame(before, store.ChangeToken);
+        Assert.NotSame(before, store.GetChangeToken(room.GroupId));
     }
 
     [Fact]

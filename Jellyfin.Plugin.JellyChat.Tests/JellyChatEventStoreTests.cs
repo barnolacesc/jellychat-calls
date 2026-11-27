@@ -11,6 +11,53 @@ public sealed class JellyChatEventStoreTests
     private static readonly Guid SecondUserId = Guid.Parse("22222222-2222-2222-2222-222222222222");
     private static readonly Guid ThirdUserId = Guid.Parse("33333333-3333-3333-3333-333333333333");
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnavailableOrDepartedMembershipCannotReadWriteOrChangePasswords(bool lookupAvailable)
+    {
+        var room = CreateRoom(("owner-session", OwnerUserId), ("second-session", SecondUserId));
+        var current = new JellyChatSyncPlayRoomResolution(true, room);
+        var store = new JellyChatEventStore(TestHash, resolveRoom: _ => current);
+        Assert.True(store.TrySetPassword(room, "owner-session", OwnerUserId, "secret", out _));
+        Assert.True(store.TryUnlock(room, "second-session", SecondUserId, "secret", out _));
+
+        current = new JellyChatSyncPlayRoomResolution(lookupAvailable, null);
+        Assert.False(store.TryGetRecent(room, "second-session", SecondUserId, null, 20, out var events));
+        Assert.Empty(events);
+        Assert.False(store.TryAddOrGet(room, CreateEvent(room.GroupId, "second-session", SecondUserId, "chat.message"), out _));
+        Assert.False(store.TryUnlock(room, "second-session", SecondUserId, "secret", out _));
+        Assert.False(store.TrySetPassword(room, "owner-session", OwnerUserId, "new-password", out _));
+        Assert.False(store.TryDisablePassword(room, "owner-session", OwnerUserId, out _));
+    }
+
+    [Fact]
+    public void CredentialRevocationDuringHashingDoesNotUnlockTheRoom()
+    {
+        var room = CreateRoom(("owner-session", OwnerUserId), ("second-session", SecondUserId));
+        var store = new JellyChatEventStore(TestHash);
+
+        Assert.True(store.TrySetPassword(room, "owner-session", OwnerUserId, "secret", out _));
+        Assert.False(store.TryUnlock(room, "second-session", SecondUserId, "secret", out _, () => false));
+        Assert.False(store.ReconcileRoom(room, "second-session", SecondUserId).Authorized);
+    }
+
+    [Fact]
+    public void EventsWakeOnlyTheOriginatingRoom()
+    {
+        var first = CreateRoom(("first", OwnerUserId));
+        var second = CreateRoom(("second", SecondUserId));
+        var store = new JellyChatEventStore();
+        store.ReconcileActiveRooms([first, second]);
+        Task firstChange = store.GetChangeToken(first.GroupId);
+        Task secondChange = store.GetChangeToken(second.GroupId);
+
+        Assert.True(store.TryAddOrGet(first, CreateEvent(first.GroupId, "first", OwnerUserId, "chat.message"), out _));
+
+        Assert.True(firstChange.IsCompleted);
+        Assert.False(secondChange.IsCompleted);
+    }
+
     [Fact]
     public void CreatorOwnsRoomAndOnlyOwnerCanSetPassword()
     {

@@ -47,7 +47,9 @@ public class JellyChatRoomController : ControllerBase
             return StatusCode(status, error);
         }
 
-        return Ok(CreateRoomInfo(caller, _eventStore));
+        return TryCreateRoomInfo(caller, _eventStore, out var room)
+            ? Ok(room)
+            : Conflict("Current SyncPlay state could not be resolved.");
     }
 
     /// <summary>
@@ -78,7 +80,7 @@ public class JellyChatRoomController : ControllerBase
             return StatusCode(StatusCodes.Status429TooManyRequests, "Too many wrong passwords. Try again in a minute.");
         }
 
-        return _eventStore.TryUnlock(room, caller.Session.Id, caller.UserId, request.Password, out var access)
+        return _eventStore.TryUnlock(room, caller.Session.Id, caller.UserId, request.Password, out var access, () => IsCurrentSession(caller))
             ? Ok(CreateRoomInfo(caller, room, access))
             : StatusCode(StatusCodes.Status403Forbidden, "Incorrect password.");
     }
@@ -105,7 +107,7 @@ public class JellyChatRoomController : ControllerBase
             return failure!;
         }
 
-        if (_eventStore.TrySetPassword(room, caller.Session.Id, caller.UserId, request.Password, out var access))
+        if (_eventStore.TrySetPassword(room, caller.Session.Id, caller.UserId, request.Password, out var access, () => IsCurrentSession(caller)))
         {
             return Ok(CreateRoomInfo(caller, room, access));
         }
@@ -136,10 +138,18 @@ public class JellyChatRoomController : ControllerBase
             : StatusCode(StatusCodes.Status403Forbidden, "Only the current JellyChat room owner can manage the password.");
     }
 
-    internal static JellyChatRoomInfo CreateRoomInfo(JellyChatCaller caller, JellyChatEventStore eventStore)
+    internal static bool TryCreateRoomInfo(JellyChatCaller caller, JellyChatEventStore eventStore, out JellyChatRoomInfo info)
     {
-        var access = caller.Room is null ? null : eventStore.ReconcileRoom(caller.Room, caller.Session.Id, caller.UserId);
-        return CreateRoomInfo(caller, caller.Room, access);
+        var room = caller.Room;
+        JellyChatRoomAccessState? access = null;
+        if (room is not null && !eventStore.TryReconcileRoom(ref room, caller.Session.Id, caller.UserId, out access))
+        {
+            info = null!;
+            return false;
+        }
+
+        info = CreateRoomInfo(caller, room, access);
+        return true;
     }
 
     internal static JellyChatRoomInfo CreateRoomInfo(JellyChatCaller caller, JellyChatSyncPlayRoomSnapshot? room, JellyChatRoomAccessState? access)
@@ -162,6 +172,12 @@ public class JellyChatRoomController : ControllerBase
             Authorized = access?.Authorized ?? false,
             IsOwner = access?.IsOwner ?? false
         };
+    }
+
+    private bool IsCurrentSession(JellyChatCaller caller)
+    {
+        return _callerResolver.TryResolve(User, caller.Session.Id, out var refreshed, out _, out _)
+            && ReferenceEquals(caller.Session, refreshed.Session);
     }
 
     private bool TryResolveRoom(

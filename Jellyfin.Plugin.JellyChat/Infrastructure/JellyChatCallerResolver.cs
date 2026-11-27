@@ -97,6 +97,16 @@ public sealed class JellyChatCallerResolver
             return false;
         }
 
+        // A live Jellyfin session has no token of its own. Require a unique
+        // current device credential for the canonical session's account/device.
+        var canonical = _deviceManager.GetDevices(new DeviceQuery { UserId = userId, DeviceId = device.DeviceId, Limit = 2 }).Items;
+        if (canonical.Count != 1 || !string.Equals(canonical[0].AccessToken, token, StringComparison.Ordinal))
+        {
+            status = StatusCodes.Status401Unauthorized;
+            error = "The Jellyfin credential is no longer valid.";
+            return false;
+        }
+
         var session = ResolveSession(_sessionManager.Sessions, userId, device.DeviceId, device.AppName, preferredSessionId);
         if (session is null)
         {
@@ -106,15 +116,15 @@ public sealed class JellyChatCallerResolver
         }
 
         var resolution = _syncPlayStateResolver.ResolveSession(session.Id);
-        if (!resolution.LookupAvailable)
+        if (!resolution.LookupAvailable
+            || (resolution.Room is not null && !IsActiveParticipant(resolution.Room, session, userId)))
         {
             status = StatusCodes.Status409Conflict;
             error = "Current SyncPlay state could not be resolved.";
             return false;
         }
 
-        var room = resolution.Room is not null && IsActiveParticipant(resolution.Room, session, userId) ? resolution.Room : null;
-        caller = new JellyChatCaller(userId, session, room);
+        caller = new JellyChatCaller(userId, session, resolution.Room);
         return true;
     }
 

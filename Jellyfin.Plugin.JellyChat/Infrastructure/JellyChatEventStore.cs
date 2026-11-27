@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.JellyChat.Api;
 
@@ -21,31 +20,60 @@ public class JellyChatEventStore
     private const string TypingUpdateEventType = "typing.update";
     private static readonly TimeSpan UnlockWindow = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan TypingEventTtl = TimeSpan.FromSeconds(6);
+    private static readonly Task NoRoomChange = NewChangeSource().Task;
     private readonly Dictionary<Guid, GroupRoomState> _rooms = [];
     private readonly object _syncLock = new object();
     private readonly Dictionary<string, (int Failures, DateTime WindowStart)> _unlockFailures = [];
     private readonly Func<string, byte[], byte[]> _passwordHasher;
     private readonly TimeProvider _timeProvider;
-    private TaskCompletionSource _change = NewChangeSource();
+    private readonly Func<string, JellyChatSyncPlayRoomResolution>? _resolveRoom;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JellyChatEventStore"/> class.
     /// </summary>
-    public JellyChatEventStore()
+    /// <param name="syncPlay">The authoritative room resolver.</param>
+    public JellyChatEventStore(JellyChatSyncPlayStateResolver syncPlay)
+        : this(HashPassword, resolveRoom: syncPlay.ResolveSession)
+    {
+    }
+
+    internal JellyChatEventStore()
         : this(HashPassword)
     {
     }
 
-    internal JellyChatEventStore(Func<string, byte[], byte[]> passwordHasher, TimeProvider? timeProvider = null)
+    internal JellyChatEventStore(
+        Func<string, byte[], byte[]> passwordHasher,
+        TimeProvider? timeProvider = null,
+        Func<string, JellyChatSyncPlayRoomResolution>? resolveRoom = null)
     {
         _passwordHasher = passwordHasher;
+        _resolveRoom = resolveRoom;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    /// <summary>
-    /// Gets a task that completes the next time any room changes. Capture it before reading room state to avoid missing a change.
-    /// </summary>
-    internal Task ChangeToken => _change.Task;
+    internal Task GetChangeToken(Guid? groupId)
+    {
+        lock (_syncLock)
+        {
+            return groupId is Guid id && _rooms.TryGetValue(id, out var state)
+                ? state.Change.Task
+                : NoRoomChange;
+        }
+    }
+
+    internal void ReconcileActiveRooms(JellyChatSyncPlayStateResolver resolver)
+    {
+        // Capture after entering the store lock, so a delayed background sweep
+        // cannot overwrite a more recent authorization decision.
+        lock (_syncLock)
+        {
+            if (resolver.TryGetActiveRooms(out var rooms))
+            {
+                ReconcileActiveRooms(rooms);
+            }
+        }
+    }
 
     internal void ReconcileActiveRooms(IReadOnlyList<JellyChatSyncPlayRoomSnapshot> activeRooms)
     {
@@ -66,10 +94,27 @@ public class JellyChatEventStore
 
     internal JellyChatRoomAccessState ReconcileRoom(JellyChatSyncPlayRoomSnapshot room, string sessionId, Guid userId)
     {
+        TryReconcileRoom(ref room, sessionId, userId, out var access);
+        return access;
+    }
+
+    internal bool TryReconcileRoom(
+        ref JellyChatSyncPlayRoomSnapshot room,
+        string sessionId,
+        Guid userId,
+        out JellyChatRoomAccessState access)
+    {
         lock (_syncLock)
         {
+            if (!TryRefreshRoom(ref room, sessionId, userId))
+            {
+                access = NoAccessState();
+                return false;
+            }
+
             var state = ReconcileRoomLocked(room);
-            return CreateAccessState(state, room, sessionId, userId);
+            access = CreateAccessState(state, room, sessionId, userId);
+            return true;
         }
     }
 
@@ -80,6 +125,12 @@ public class JellyChatEventStore
     {
         lock (_syncLock)
         {
+            if (!TryRefreshRoom(ref room, roomEvent.SessionId, roomEvent.UserId))
+            {
+                storedEvent = new JellyChatEvent();
+                return false;
+            }
+
             var state = ReconcileRoomLocked(room);
             if (!TryAuthorizeContentAccess(state, room, roomEvent.SessionId, roomEvent.UserId))
             {
@@ -110,7 +161,7 @@ public class JellyChatEventStore
                 state.TypingBySession[addedEvent.SessionId] = addedEvent;
                 PruneTyping(state);
                 storedEvent = Snapshot(addedEvent);
-                SignalChange();
+                SignalChange(state);
                 return true;
             }
 
@@ -121,7 +172,7 @@ public class JellyChatEventStore
             }
 
             storedEvent = Snapshot(addedEvent);
-            SignalChange();
+            SignalChange(state);
             return true;
         }
     }
@@ -136,6 +187,12 @@ public class JellyChatEventStore
     {
         lock (_syncLock)
         {
+            if (!TryRefreshRoom(ref room, sessionId, userId))
+            {
+                events = [];
+                return false;
+            }
+
             var state = ReconcileRoomLocked(room);
             if (!TryAuthorizeContentAccess(state, room, sessionId, userId))
             {
@@ -176,7 +233,8 @@ public class JellyChatEventStore
         string sessionId,
         Guid userId,
         string password,
-        out JellyChatRoomAccessState accessState)
+        out JellyChatRoomAccessState accessState,
+        Func<bool>? isCredentialCurrent = null)
     {
         GroupRoomState passwordState;
         byte[] passwordSalt;
@@ -186,6 +244,12 @@ public class JellyChatEventStore
         {
             DateTime now = _timeProvider.GetUtcNow().UtcDateTime;
             PruneUnlockFailures(now);
+            if (!TryRefreshRoom(ref room, sessionId, userId))
+            {
+                accessState = NoAccessState();
+                return false;
+            }
+
             var state = ReconcileRoomLocked(room);
             if (!IsActiveParticipant(state, room, sessionId, userId))
             {
@@ -221,6 +285,13 @@ public class JellyChatEventStore
             submittedHash = _passwordHasher(password, passwordSalt);
             lock (_syncLock)
             {
+                if (isCredentialCurrent?.Invoke() == false || !TryRefreshRoom(ref room, sessionId, userId))
+                {
+                    accessState = NoAccessState();
+                    return false;
+                }
+
+                ReconcileRoomLocked(room);
                 if (!_rooms.TryGetValue(room.GroupId, out var currentState)
                     || !ReferenceEquals(currentState, passwordState))
                 {
@@ -274,22 +345,25 @@ public class JellyChatEventStore
         string sessionId,
         Guid userId,
         string password,
-        out JellyChatRoomAccessState accessState)
+        out JellyChatRoomAccessState accessState,
+        Func<bool>? isCredentialCurrent = null)
     {
         if (string.IsNullOrEmpty(password))
         {
-            lock (_syncLock)
-            {
-                var currentState = ReconcileRoomLocked(room);
-                accessState = CreateAccessState(currentState, room, sessionId, userId);
-                return false;
-            }
+            accessState = ReconcileRoom(room, sessionId, userId);
+            return false;
         }
 
         GroupRoomState passwordState;
         long passwordRevision;
         lock (_syncLock)
         {
+            if (!TryRefreshRoom(ref room, sessionId, userId))
+            {
+                accessState = NoAccessState();
+                return false;
+            }
+
             var state = ReconcileRoomLocked(room);
             if (!IsActiveParticipant(state, room, sessionId, userId) || !IsOwner(state, userId))
             {
@@ -309,6 +383,13 @@ public class JellyChatEventStore
             hash = _passwordHasher(password, salt);
             lock (_syncLock)
             {
+                if (isCredentialCurrent?.Invoke() == false || !TryRefreshRoom(ref room, sessionId, userId))
+                {
+                    accessState = NoAccessState();
+                    return false;
+                }
+
+                ReconcileRoomLocked(room);
                 if (!_rooms.TryGetValue(room.GroupId, out var currentState)
                     || !ReferenceEquals(currentState, passwordState))
                 {
@@ -333,6 +414,7 @@ public class JellyChatEventStore
                 currentState.PasswordHash = hash;
                 currentState.PasswordRevision += 1;
                 passwordStored = true;
+                SignalChange(currentState);
                 AuthorizeOwnerSessions(currentState);
                 accessState = CreateAccessState(currentState, room, sessionId, userId);
                 return true;
@@ -359,6 +441,12 @@ public class JellyChatEventStore
     {
         lock (_syncLock)
         {
+            if (!TryRefreshRoom(ref room, sessionId, userId))
+            {
+                accessState = NoAccessState();
+                return false;
+            }
+
             var state = ReconcileRoomLocked(room);
             if (!IsActiveParticipant(state, room, sessionId, userId) || !IsOwner(state, userId))
             {
@@ -368,6 +456,7 @@ public class JellyChatEventStore
 
             ClearPassword(state);
             state.PasswordRevision += 1;
+            SignalChange(state);
             accessState = CreateAccessState(state, room, sessionId, userId);
             return true;
         }
@@ -422,6 +511,33 @@ public class JellyChatEventStore
         state.Participants.Clear();
         state.Events.Clear();
         state.TypingBySession.Clear();
+        SignalChange(state);
+    }
+
+    private bool TryRefreshRoom(ref JellyChatSyncPlayRoomSnapshot room, string sessionId, Guid userId)
+    {
+        if (_resolveRoom is null)
+        {
+            return true;
+        }
+
+        var resolution = _resolveRoom(sessionId);
+        var current = resolution.Room;
+        if (!resolution.LookupAvailable || current is null || room.GroupId != current.GroupId)
+        {
+            return false;
+        }
+
+        var originalMember = room.Participants.FirstOrDefault(member => member.SessionId == sessionId && member.UserId == userId);
+        if (originalMember is null || !current.Participants.Any(member =>
+            member.SessionId == sessionId && member.UserId == userId
+            && ReferenceEquals(member.MembershipIdentity, originalMember.MembershipIdentity)))
+        {
+            return false;
+        }
+
+        room = current;
+        return true;
     }
 
     private GroupRoomState ReconcileRoomLocked(JellyChatSyncPlayRoomSnapshot room)
@@ -621,9 +737,10 @@ public class JellyChatEventStore
 
     private static TaskCompletionSource NewChangeSource() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private void SignalChange()
+    private static void SignalChange(GroupRoomState room)
     {
-        TaskCompletionSource previous = Interlocked.Exchange(ref _change, NewChangeSource());
+        TaskCompletionSource previous = room.Change;
+        room.Change = NewChangeSource();
         previous.TrySetResult();
     }
 
@@ -633,6 +750,8 @@ public class JellyChatEventStore
         {
             GroupId = groupId;
         }
+
+        public TaskCompletionSource Change { get; set; } = NewChangeSource();
 
         public Guid GroupId { get; }
 
