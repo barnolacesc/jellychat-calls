@@ -33,6 +33,7 @@ function createIsolatedJellyfin12_4Server({ dataDir, staticFiles, asyncRestartDe
 
   let repositories = [];
   const activePlugins = new Map();
+  let configuration = { DefaultTheme: "violet" };
   let stagedInstall = null;
   const pendingDeletions = new Set();
   let restarting = false;
@@ -230,6 +231,18 @@ function createIsolatedJellyfin12_4Server({ dataDir, staticFiles, asyncRestartDe
         }
         sendJson(res, 200, list);
         return;
+      }
+
+      if (url.pathname === `/Plugins/${PLUGIN_GUID}/Configuration` && activePlugins.size > 0) {
+        if (req.method === "GET") {
+          sendJson(res, 200, configuration);
+          return;
+        }
+        if (req.method === "POST") {
+          configuration = await readBody(req);
+          sendJson(res, 204, null);
+          return;
+        }
       }
 
       const deleteMatch = /^\/Plugins\/([^/]+)\/([^/]+)$/.exec(url.pathname);

@@ -138,6 +138,14 @@ export class JellyfinDisposableClient {
     return this.request("GET", "/Plugins");
   }
 
+  async getPluginConfiguration() {
+    return this.request("GET", `/Plugins/${PLUGIN_GUID}/Configuration`);
+  }
+
+  async setPluginConfiguration(configuration) {
+    return this.request("POST", `/Plugins/${PLUGIN_GUID}/Configuration`, configuration);
+  }
+
   async deletePluginVersion({ guid = PLUGIN_GUID, version }) {
     return this.request("DELETE", `/Plugins/${encodeURIComponent(guid)}/${encodeURIComponent(version)}`);
   }
@@ -263,6 +271,19 @@ export async function runCatalogLifecycleHarness({
   assert.ok(active1, "Plugin must be Active in GET /Plugins after restart");
   assert.equal(getPluginVersion(active1), previewV1);
 
+  const initialConfig = await client.getPluginConfiguration();
+  assert.ok(initialConfig.ok, "The installed plugin configuration must be readable");
+  const themeKey = Object.hasOwn(initialConfig.data, "DefaultTheme") ? "DefaultTheme" : "defaultTheme";
+  const theme = initialConfig.data[themeKey] === "glass" ? "violet" : "glass";
+  const saveConfig = await client.setPluginConfiguration({ ...initialConfig.data, [themeKey]: theme });
+  assert.ok(saveConfig.ok, "Saving a synthetic plugin preference must succeed");
+  const assertConfigPreserved = async (version) => {
+    const config = await client.getPluginConfiguration();
+    assert.ok(config.ok, `Plugin config should be readable on ${version}`);
+    assert.equal(config.data[themeKey], theme, `Plugin preference should be preserved on ${version}`);
+  };
+  await assertConfigPreserved(previewV1);
+
   // 4. Upgrade preview v1 -> preview v2
   const installPreview2 = await client.installPackage({
     name: packageNameArg,
@@ -282,6 +303,8 @@ export async function runCatalogLifecycleHarness({
     predicate: (plugins) => Boolean(findActivePlugin(plugins, PLUGIN_GUID, previewV2))
   });
   assert.equal(getPluginVersion(findActivePlugin(ready2.plugins, PLUGIN_GUID, previewV2)), previewV2);
+
+  await assertConfigPreserved(previewV2);
 
   // 5. Upgrade preview v2 -> stable v1 across channels
   const installStable = await client.installPackage({
@@ -303,6 +326,7 @@ export async function runCatalogLifecycleHarness({
   });
   const activeStable = findActivePlugin(ready3.plugins, PLUGIN_GUID, stableV1);
   assert.equal(getPluginVersion(activeStable), stableV1);
+  await assertConfigPreserved(stableV1);
   const installedPluginId = pickField(activeStable, "Id", "id") || PLUGIN_GUID;
 
   // 6. Rollback: delete stableV1 via DELETE /Plugins/{guid}/{version} and re-install previewV2
@@ -328,6 +352,8 @@ export async function runCatalogLifecycleHarness({
   });
   const activeRollback = findActivePlugin(ready4.plugins, PLUGIN_GUID, previewV2);
   assert.equal(getPluginVersion(activeRollback), previewV2, "Rollback must restore previous version as Active");
+
+  await assertConfigPreserved(previewV2);
 
   // 7. Final uninstall cleanup via DELETE /Plugins/{guid}/{version}
   const rollbackPluginId = pickField(activeRollback, "Id", "id") || PLUGIN_GUID;
