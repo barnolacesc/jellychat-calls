@@ -11,6 +11,7 @@ out/
 
 # Local disposable lab state, secrets, and generated QA artifacts
 .local/
+infra/openspec-cli/node_modules/
 .env
 .env.*
 !.env.example
