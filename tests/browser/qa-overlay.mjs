@@ -231,7 +231,7 @@ async function verifyHandleDragAndKeyboard(page, panel, { portraitMobile = false
     );
     const captionAfterDrag = await readActiveCaption(page, players);
     assert.equal(captionAfterDrag.active, true, "Caption disappeared during mobile handle drag.");
-    assert.equal(captionAfterDrag.occluded, false, "Mobile vertical drag occluded active caption.");
+    assert.equal(captionAfterDrag.occluded, false, `Mobile vertical drag occluded active caption: overlay=${JSON.stringify(afterDragBox)} caption=${JSON.stringify(captionAfterDrag.box)}`);
     assert.equal(
       boxesOverlap(afterDragBox, captionAfterDrag.box),
       false,
@@ -248,7 +248,7 @@ async function verifyHandleDragAndKeyboard(page, panel, { portraitMobile = false
 
   await handle.focus();
   const beforeKeyBox = await panel.boundingBox();
-  const moveVert = afterDragBox.y > vp.height / 2 ? "ArrowUp" : "ArrowDown";
+  const moveVert = portraitMobile ? (dy > 0 ? "ArrowUp" : "ArrowDown") : (afterDragBox.y > vp.height / 2 ? "ArrowUp" : "ArrowDown");
   if (portraitMobile) {
     await page.keyboard.press(moveVert);
     await page.keyboard.press(moveVert);

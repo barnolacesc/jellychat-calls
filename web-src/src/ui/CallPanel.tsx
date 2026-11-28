@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { visibleSubtitleTop } from "../core/host";
 import type { Side } from "../core/types";
 import { Avatar } from "./Avatar";
 import {
@@ -125,9 +126,11 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
     const left = docked && chatOpen && dockSide === "left" && !mobile ? dockWidth + 16 : margin;
     const right = docked && chatOpen && dockSide === "right" && !mobile ? dockWidth + 16 : margin;
     const top = mobile ? 60 : 64;
-    const bottom = onVideo ? (portrait ? 184 : mobile ? 104 : 116) : margin;
+    const subtitleTop = portraitPlayback ? visibleSubtitleTop() : null;
+    const reservedBottom = onVideo ? (portrait ? 184 : mobile ? 104 : 116) : margin;
+    const bottom = subtitleTop === null ? reservedBottom : Math.max(reservedBottom, window.innerHeight - subtitleTop + margin);
     return { left, right, top, bottom };
-  }, [chatOpen, dockSide, dockWidth, docked, onVideo, portrait]);
+  }, [chatOpen, dockSide, dockWidth, docked, onVideo, portrait, portraitPlayback]);
 
   const clampCoords = useCallback((next: Coords): Coords => {
     const rect = rootRef.current?.getBoundingClientRect();
@@ -170,11 +173,20 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
   // Keep custom coordinates clamped when viewport, dock, or video state changes.
   useEffect(() => {
     if (!coords) return;
-    const sync = () => setCoords((prev) => (prev ? clampCoords(prev) : null));
+    const sync = () => setCoords((prev) => {
+      if (!prev) return null;
+      const next = clampCoords(prev);
+      return prev.x === next.x && prev.y === next.y ? prev : next;
+    });
     window.addEventListener("resize", sync);
+    // Cue text may wrap or change height without a viewport resize.
+    const cueTimer = portraitPlayback ? window.setInterval(sync, 250) : null;
     sync();
-    return () => window.removeEventListener("resize", sync);
-  }, [coords !== null, clampCoords]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      window.removeEventListener("resize", sync);
+      if (cueTimer !== null) window.clearInterval(cueTimer);
+    };
+  }, [coords !== null, clampCoords, portraitPlayback]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the persistent remote audio sink synced with independent call volume & mute controls.
   useEffect(() => {

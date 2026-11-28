@@ -13,6 +13,28 @@ export function findVideo(): HTMLVideoElement | null {
   return document.querySelector<HTMLVideoElement>(".videoPlayerContainer video, video.htmlvideoplayer");
 }
 
+/** First occupied text row of the Jellyfin subtitle overlay, including wrapped lines. */
+export function visibleSubtitleTop(): number | null {
+  const subtitle = document.querySelector(".videoSubtitlesInner") ?? document.querySelector(".videoSubtitles");
+  if (!subtitle || !subtitle.textContent?.trim()) return null;
+  const style = window.getComputedStyle(subtitle);
+  if (style.visibility === "hidden" || style.display === "none") return null;
+
+  const walker = document.createTreeWalker(subtitle, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let top = window.innerHeight;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.textContent?.trim()) continue;
+    range.selectNodeContents(node);
+    for (const rect of range.getClientRects()) {
+      if (rect.width > 0 && rect.height > 0 && rect.bottom > 0) {
+        top = Math.min(top, rect.top);
+      }
+    }
+  }
+  return top < window.innerHeight ? top : null;
+}
+
 export function portalTarget(): HTMLElement {
   const full = document.fullscreenElement as HTMLElement | null;
   return full && full !== document.documentElement && full !== document.body && !(full instanceof HTMLVideoElement) ? full : document.body;

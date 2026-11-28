@@ -310,6 +310,8 @@ html[data-jc-dock="left"] #reactRoot{margin-left:var(--jc-dock,0)}
   .jc-call:not(.jc-call-notice)[data-on-video="1"][data-custom-pos="0"]{top:max(60px,env(safe-area-inset-top) + 8px)!important;bottom:auto!important}
   .jc-call:not(.collapsed):not(.jc-call-notice){width:min(280px,calc(100vw - 24px));max-width:calc(100vw - 24px)}
   .jc-call-stage{max-height:24dvh}
+  .jc-call[data-on-video="1"]:not(.collapsed):not(.jc-call-notice){width:min(232px,calc(100vw - 24px))}
+  .jc-call[data-on-video="1"] .jc-call-stage{max-height:min(24dvh,100px)}
   .jc-call-popover{max-height:36dvh;overflow-y:auto}
 }
 @media (max-height:500px) and (orientation:landscape){
