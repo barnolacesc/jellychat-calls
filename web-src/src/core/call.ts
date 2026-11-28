@@ -6,6 +6,8 @@ type Signal = RTCIceCandidateInit & { sequence: number; kind: "ice" | "offer" | 
 type CallPoll = { call: Call | null; peers: Peer[]; signals: Signal[] };
 export type CallRoute = "auto" | "direct" | "relay-udp" | "relay-tls";
 type MediaKind = "audio" | "video";
+export type CaptureScope = "media" | MediaKind;
+export type CaptureIssue = "permission-denied" | "failed";
 export type CallDeviceSelection = { audio?: string; video?: string };
 export type CallClientOptions = {
   recoveryGraceMs?: number;
@@ -21,6 +23,7 @@ export type CallState = {
   peers: Peer[];
   status: string;
   busy: boolean;
+  captureIssue: CaptureIssue | null;
   local: MediaStream | null;
   remote: MediaStream | null;
 };
@@ -33,7 +36,36 @@ const defaultPollRetryBaseMs = 500;
 const defaultPollStallTimeoutMs = 15_000;
 const defaultTurnRenewFraction = 0.6;
 const defaultTurnRenewFallbackMs = 5 * 60 * 1000;
-export const initialCallState: CallState = { call: null, peers: [], status: "", busy: false, local: null, remote: null };
+export const fallbackCallActionStatus = "Unable to complete the call action.";
+const permissionDeniedStatusByScope: Record<CaptureScope, string> = {
+  media: "Camera and microphone access is blocked. Allow camera and microphone permissions for this site in your browser settings, then try again.",
+  audio: "Microphone access is blocked. Allow microphone permission for this site in your browser settings, then try again.",
+  video: "Camera access is blocked. Allow camera permission for this site in your browser settings, then try again."
+};
+export const initialCallState: CallState = { call: null, peers: [], status: "", busy: false, captureIssue: null, local: null, remote: null };
+
+export function isCapturePermissionDeniedError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const name = "name" in error ? String((error as { name?: unknown }).name ?? "") : "";
+  return name === "NotAllowedError" || name === "PermissionDeniedError";
+}
+
+class CaptureError extends Error {
+  readonly issue: CaptureIssue;
+
+  constructor(issue: CaptureIssue, message: string) {
+    super(message);
+    this.name = "CaptureError";
+    this.issue = issue;
+  }
+}
+
+export function classifyCaptureError(error: unknown, scope: CaptureScope = "media"): { issue: CaptureIssue; status: string } {
+  if (isCapturePermissionDeniedError(error)) {
+    return { issue: "permission-denied", status: permissionDeniedStatusByScope[scope] };
+  }
+  return { issue: "failed", status: fallbackCallActionStatus };
+}
 
 export function iceConfiguration(route: CallRoute, servers: RTCIceServer[]): RTCConfiguration {
   if (route === "direct") return { iceServers: [] };
@@ -146,7 +178,7 @@ export class CallClient {
           if (data.call?.id !== this.state.call?.id) {
             const ended = !!this.state.call;
             this.release();
-            this.update({ call: data.call, status: ended && !data.call ? "Call ended." : "" });
+            this.update({ call: data.call, status: ended && !data.call ? "Call ended." : "", captureIssue: null });
           }
 
           let nextStatus = this.state.status;
@@ -183,7 +215,7 @@ export class CallClient {
           const activeCall = this.state.call;
           if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404)) {
             this.release();
-            this.update({ call: null, peers: [], status: activeCall ? "Call connection closed." : "" });
+            this.update({ call: null, peers: [], status: activeCall ? "Call connection closed." : "", captureIssue: null });
             await this.sleep(1200);
             continue;
           }
@@ -203,7 +235,7 @@ export class CallClient {
           if (elapsed >= this.recoveryGraceMs) {
             void this.command("end", activeCall.id).catch(() => undefined);
             this.release();
-            this.update({ call: null, peers: [], status: "Call connection closed." });
+            this.update({ call: null, peers: [], status: "Call connection closed.", captureIssue: null });
             await this.sleep(1200);
             continue;
           }
@@ -234,7 +266,7 @@ export class CallClient {
   async end(reject = false, keepalive = false): Promise<void> {
     const id = this.state.call?.id;
     this.release();
-    this.update({ call: null, status: "Call ended." });
+    this.update({ call: null, status: "Call ended.", captureIssue: null });
     if (id) await this.command(reject ? "reject" : "end", id, {}, keepalive).catch(() => undefined);
   }
 
@@ -244,13 +276,21 @@ export class CallClient {
     this.activeRoute = route;
     this.selectedDevices = { audio: devices?.audio, video: devices?.video };
     await this.action(async () => {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera and microphone require a secure origin.");
       const generation = this.generation;
-      // This method runs only after the participant presses the capture button.
-      const media = await navigator.mediaDevices.getUserMedia({
-        audio: this.audioConstraint(this.selectedDevices.audio),
-        video: this.videoConstraint(this.selectedDevices.video)
-      });
+      if (this.state.status || this.state.captureIssue) {
+        this.update({ status: "", captureIssue: null });
+      }
+      let media: MediaStream;
+      try {
+        // This method runs only after the participant presses the capture button.
+        media = await this.captureUserMedia({
+          audio: this.audioConstraint(this.selectedDevices.audio),
+          video: this.videoConstraint(this.selectedDevices.video)
+        }, "media");
+      } catch (error) {
+        if (generation !== this.generation || this.stop.signal.aborted) return;
+        throw error;
+      }
       if (generation !== this.generation || this.stop.signal.aborted) {
         media.getTracks().forEach(track => track.stop());
         return;
@@ -298,16 +338,26 @@ export class CallClient {
         local.removeTrack(existing);
         await sender.replaceTrack(null);
       } else {
+        const hadCaptureIssue = this.state.captureIssue !== null;
+        if (hadCaptureIssue) {
+          this.update({ captureIssue: null });
+        }
         if (existing) {
           this.tracks.delete(existing);
           local.removeTrack(existing);
         }
         // Re-enabling a device is a separate user action.
         const chosen = deviceId ?? this.selectedDevices[kind];
-        const media = await navigator.mediaDevices.getUserMedia({
-          audio: kind === "audio" ? this.audioConstraint(chosen) : false,
-          video: kind === "video" ? this.videoConstraint(chosen) : false
-        });
+        let media: MediaStream;
+        try {
+          media = await this.captureUserMedia({
+            audio: kind === "audio" ? this.audioConstraint(chosen) : false,
+            video: kind === "video" ? this.videoConstraint(chosen) : false
+          }, kind);
+        } catch (error) {
+          if (this.pc !== pc || this.stop.signal.aborted) return;
+          throw error;
+        }
         if (this.pc !== pc || this.stop.signal.aborted) {
           media.getTracks().forEach(track => track.stop());
           return;
@@ -323,7 +373,16 @@ export class CallClient {
           this.tracks.delete(track);
           throw error;
         }
-        if (this.pc === pc) local.addTrack(track);
+        if (this.pc !== pc) {
+          track.stop();
+          this.tracks.delete(track);
+          return;
+        }
+        local.addTrack(track);
+        if (hadCaptureIssue) {
+          this.update({ local, status: this.statusForPeer(pc), captureIssue: null });
+          return;
+        }
       }
       if (this.pc === pc) this.update({ local });
     });
@@ -342,10 +401,20 @@ export class CallClient {
     await this.action(async () => {
       const activeTrack = sender.track;
       if (this.pc !== pc || !activeTrack || this.isTrackEnded(activeTrack)) return;
-      const media = await navigator.mediaDevices.getUserMedia({
-        audio: kind === "audio" ? this.audioConstraint(deviceId) : false,
-        video: kind === "video" ? this.videoConstraint(deviceId) : false
-      });
+      const hadCaptureIssue = this.state.captureIssue !== null;
+      if (hadCaptureIssue) {
+        this.update({ captureIssue: null });
+      }
+      let media: MediaStream;
+      try {
+        media = await this.captureUserMedia({
+          audio: kind === "audio" ? this.audioConstraint(deviceId) : false,
+          video: kind === "video" ? this.videoConstraint(deviceId) : false
+        }, kind);
+      } catch (error) {
+        if (this.pc !== pc || this.stop.signal.aborted) return;
+        throw error;
+      }
       if (this.pc !== pc || this.stop.signal.aborted || sender.track !== activeTrack || this.isTrackEnded(activeTrack)) {
         media.getTracks().forEach(track => track.stop());
         return;
@@ -370,7 +439,7 @@ export class CallClient {
       activeTrack.stop();
       this.tracks.delete(activeTrack);
       local.addTrack(nextTrack);
-      this.update({ local });
+      this.update(hadCaptureIssue ? { local, status: this.statusForPeer(pc), captureIssue: null } : { local });
     });
   }
 
@@ -416,7 +485,7 @@ export class CallClient {
       if (!this.localDescriptionQueued) this.localIce.push(candidate.toJSON());
       else this.sendSignal(call.id, "ice", candidate.toJSON(), pc, this.localGeneration);
     };
-    this.update({ local, remote, status: "Connecting…" });
+    this.update({ local, remote, status: "Connecting…", captureIssue: null });
     return pc;
   }
 
@@ -799,7 +868,7 @@ export class CallClient {
     this.iceRestartAttempts = 0;
     this.restartingIce = false;
     this.renewingTurn = false;
-    this.update({ local: null, remote: null });
+    this.update({ local: null, remote: null, captureIssue: null });
   }
 
   private attachEnvironmentListeners(): void {
@@ -855,6 +924,18 @@ export class CallClient {
     return typeof document !== "undefined" && document.visibilityState === "hidden";
   }
 
+  private async captureUserMedia(constraints: MediaStreamConstraints, scope: CaptureScope): Promise<MediaStream> {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new CaptureError("failed", fallbackCallActionStatus);
+    }
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (error) {
+      const classified = classifyCaptureError(error, scope);
+      throw new CaptureError(classified.issue, classified.status);
+    }
+  }
+
   private async action(work: () => Promise<unknown>): Promise<void> {
     if (this.activeOperation || this.stop.signal.aborted) return;
     this.activeOperation = true;
@@ -862,8 +943,12 @@ export class CallClient {
     try {
       await work();
     } catch (error) {
-      const status = error instanceof ApiError ? "Call action unavailable." : "Unable to complete the call action.";
-      this.update({ status });
+      if (error instanceof CaptureError) {
+        this.update({ status: error.message, captureIssue: error.issue });
+      } else {
+        const status = error instanceof ApiError ? "Call action unavailable." : fallbackCallActionStatus;
+        this.update({ status, captureIssue: null });
+      }
     } finally {
       this.activeOperation = false;
       this.update({ busy: false });
