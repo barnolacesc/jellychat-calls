@@ -1,69 +1,105 @@
-name: '🏗️ Build Plugin'
+name: 'CI'
 
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - '**/*.md'
   pull_request:
     branches:
       - main
-    paths-ignore:
-      - '**/*.md'
+  push:
+    branches:
+      - main
   workflow_dispatch:
+
+# Deny all GITHUB_TOKEN scopes by default; each job grants only what it needs.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   frontend:
+    name: Frontend (typecheck, unit tests, build)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Setup Node
+      - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: web-src/package-lock.json
 
-      - name: Install Frontend Dependencies
-        working-directory: web-src
-        run: npm ci
+      - name: Run frontend CI checks
+        run: bash ./scripts/ci/frontend.sh
 
-      - name: Test Frontend
-        working-directory: web-src
-        run: npm test
-
-      - name: Test Release Notes
-        run: node --test scripts/release-notes.test.mjs
-
-      - name: Build Frontend Assets
-        working-directory: web-src
-        run: npm run build
-
-      - name: Verify Frontend Assets
-        run: git diff --exit-code -- Jellyfin.Plugin.JellyChat/Web/jellychat.js Jellyfin.Plugin.JellyChat/Web/jellychat.css
-
-  tests:
+  dotnet:
+    name: .NET (format, analyzers, Release build, tests)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
 
-      - name: Run JellyChat Tests
-        run: dotnet test Jellyfin.Plugin.JellyChat.Tests/Jellyfin.Plugin.JellyChat.Tests.csproj -c Release
+      - name: Run .NET CI checks
+        run: bash ./scripts/ci/dotnet.sh
 
-  call:
+  package-audit:
+    name: Package audits (npm & NuGet)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web-src/package-lock.json
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run package vulnerability audits
+        run: bash ./scripts/ci/audit.sh
+
+  integration-lab:
+    name: Integration & Playwright (throwaway lab)
     needs:
       - frontend
-      - tests
-    uses: jellyfin/jellyfin-meta-plugins/.github/workflows/build.yaml@5f6990aa467ae0a6b62c91ad0502e3e1a53117ce # master
-    with:
-      dotnet-version: '10.0.x'
-      dotnet-target: 'net10.0'
+      - dotnet
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run throwaway lab integration and Playwright checks
+        env:
+          # Remains non-fatal until lab consolidation worker provides scripts/lab/ci-integration.sh
+          # or repository variables set REQUIRE_LAB_INTEGRATION=1.
+          ALLOW_UNCONFIGURED_LAB: ${{ vars.REQUIRE_LAB_INTEGRATION == 'true' && '0' || '1' }}
+        run: bash ./scripts/ci/integration.sh

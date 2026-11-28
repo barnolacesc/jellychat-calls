@@ -1,0 +1,12 @@
+title = "JellyChat Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore build output folders that are gitignored anyway"
+paths = [
+  '''^web-src/node_modules/''',
+  '''^artifacts/''',
+  '''^out/''',
+]

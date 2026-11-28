@@ -1,0 +1,10 @@
+# Optional local pre-commit configuration for secret scanning before commits.
+# Install with: pip install pre-commit && pre-commit install
+# Run manually across all files: pre-commit run --all-files
+# Alternative without Python pre-commit: bash ./scripts/ci/gitleaks.sh --staged
+
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.24.2
+    hooks:
+      - id: gitleaks

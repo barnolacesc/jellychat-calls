@@ -1,0 +1,110 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+early_access: false
+
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    ignore_title_keywords:
+      - "WIP"
+      - "DO NOT MERGE"
+    base_branches:
+      - "main"
+
+  tools:
+    gitleaks:
+      enabled: true
+    shellcheck:
+      enabled: true
+    yamllint:
+      enabled: true
+    actionlint:
+      enabled: true
+
+  path_instructions:
+    - path: "Jellyfin.Plugin.JellyChat/Api/**"
+      instructions: |
+        Review strictly for authentication, authorization, and scope:
+        - Every endpoint must enforce Jellyfin authentication and never trust client-supplied user IDs, usernames, or SyncPlay group IDs over server-authoritative session/SyncPlay state.
+        - Room password verification must use constant-time checks, scope unlocks strictly to the individual Jellyfin session, and never leak password hashes, salts, or secrets in responses, debug payloads, or logs.
+        - Only the authoritative room owner (creator or earliest remaining participant after handoff) may set, update, or remove a room password.
+        - Enforce bounded message/reaction/query payloads and reject disk persistence or extra network services/ports (AGENTS.md invariants).
+
+    - path: "Jellyfin.Plugin.JellyChat/Infrastructure/**"
+      instructions: |
+        Review strictly for concurrency races, resource cleanup, security, and memory bounds:
+        - Audit locks, ConcurrentDictionary operations, SemaphoreSlim usage, and /JellyChat/Sync long-poll cancellation/wakeup paths for deadlocks, TOCTOU races, and lost signals.
+        - Verify room state, password state, and session grants are completely destroyed when the final SyncPlay participant leaves or sessions disconnect, and verify owner handoff atomicity.
+        - Confirm the per-room 200-event memory cap is preserved with zero disk persistence.
+        - Check Jellyfin Web injection middleware for XSS/CSP safety, reverse-proxy base-path handling, and same-origin asset headers.
+
+    - path: "Jellyfin.Plugin.JellyChat/Configuration/**"
+      instructions: |
+        Review for admin-only authorization and XSS/injection safety:
+        - Configuration endpoints and admin UI changes must remain restricted to Jellyfin administrators.
+        - Validate theme/Custom CSS inputs so no script injection or unsafe HTML rendering is introduced.
+
+    - path: "Jellyfin.Plugin.JellyChat.Tests/**"
+      instructions: |
+        Verify test coverage for authorization boundaries, concurrency races, and cleanup:
+        - Check that changes to auth, room locking, ownership handoff, or event storage include regression tests covering unauthorized callers, per-session unlock isolation, concurrent mutations, the 200-event cap, and full room cleanup when empty.
+
+    - path: "web-src/**"
+      instructions: |
+        Review for XSS safety, DOM/event cleanup, Jellyfin Web quirks, and product scope:
+        - Reject unsafe HTML injection (`dangerouslySetInnerHTML`, unsanitized URLs); keep text/emoji rendering escaped.
+        - Confirm wheel events and keyboard shortcuts are stopped inside JellyChat roots/inputs so Jellyfin player volume/hotkeys are never hijacked.
+        - Verify MutationObservers, timers, long-poll AbortControllers, and event listeners are cleaned up on unmount or route changes.
+        - Keep scope aligned with PRODUCT.md and AGENTS.md: no extra services, no chat history stored on disk or localStorage.
+
+    - path: "Jellyfin.Plugin.JellyChat/Web/**"
+      instructions: |
+        These files (jellychat.js, jellychat.css) are generated build artifacts from web-src/.
+        - Do not nitpick minified formatting; instead verify that any changes here correspond to web-src/ changes built via `npm run build` and were not hand-edited directly.
+
+    - path: ".github/**"
+      instructions: |
+        Review strictly for CI/CD supply-chain security and least privilege:
+        - Every third-party Action must be pinned to an immutable 40-character commit SHA with a version comment (never mutable tags or branches).
+        - Enforce top-level `permissions: {}` or read-only defaults; reject `pull_request_target` or privileged `workflow_run` workflows that check out or execute untrusted PR code/artifacts.
+        - Verify `persist-credentials: false` on checkout steps and ensure untrusted PR workflows never receive secrets or publishing permissions.
+        - Flag any hardcoded account identifiers, secrets, or production/k3s references.
+
+    - path: "scripts/**"
+      instructions: |
+        Review shell and Node scripts for safety, portability, and non-production scope:
+        - Require `set -euo pipefail` in bash scripts, proper variable quoting, and safe handling of untrusted inputs.
+        - Ensure container image references used in strict CI checks require immutable `@sha256:` digests.
+        - Reject any commands targeting production servers, k3s clusters, or unapproved external uploads.
+
+    - path: "openspec/**"
+      instructions: |
+        Review OpenSpec proposals, specs, and task lists against JellyChat invariants and governance:
+        - Confirm proposals preserve AGENTS.md and PRODUCT.md boundaries (no extra server/port/database, no chat history on disk, SyncPlay group as room authority, Jellyfin 12 ABI compatibility).
+        - Require explicit security/authorization impact notes, cleanup/race considerations, verification commands, and rollback/scope bounds before implementation.
+
+    - path: "build.yaml"
+      instructions: |
+        Check ABI and release-automation boundaries:
+        - Flag manual edits to `version` or `changelog` (managed by release automation) and any unapproved bump to `targetAbi` (`12.0.0.0`) unless coordinated with Jellyfin package refs.
+
+    - path: "manifest.json"
+      instructions: |
+        Flag manual edits to `manifest.json`; release entries are generated by the release workflow.
+
+    - path: "Directory.Build.props"
+      instructions: |
+        Flag manual version edits; assembly/package versions are managed by the release workflow.
+
+    - path: "**/Jellyfin.Plugin.JellyChat.csproj"
+      instructions: |
+        Protect minimum Jellyfin 12.0.0 ABI compatibility and static analysis enforcement:
+        - Flag any unapproved bump to `Jellyfin.Controller` or `Jellyfin.Model` above `12.0.0`.
+        - Ensure `TreatWarningsAsErrors`, `Nullable`, and code analyzers remain enabled.
