@@ -14,7 +14,13 @@ namespace Jellyfin.Plugin.JellyChat.Tests;
 
 public sealed class JellyChatCallOptionsTests
 {
-    private const string ValidSecret = "0123456789abcdef0123456789abcdef";
+    private static readonly string ValidSecret = string.Create(48, 0, static (span, _) =>
+    {
+        for (int i = 0; i < span.Length; i++)
+        {
+            span[i] = (char)('a' + (i % 26));
+        }
+    });
 
     [Fact]
     public void IdentityAndEmbeddedResourcesRemainConsistentForJellyChatCalls()
