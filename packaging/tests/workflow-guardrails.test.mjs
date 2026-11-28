@@ -41,6 +41,9 @@ test("workflows only declare safe triggers, fail-closed guards, exact SHA checko
 
     assert.match(content, /ref:\s*\$\{\{\s*github\.sha\s*\}\}/, `${name} must check out exact triggering github.sha`);
     assert.match(content, /persist-credentials:\s*false/, `${name} must disable git credential persistence`);
+    const derive = content.indexOf("node packaging/scripts/version.mjs sync");
+    const test = content.indexOf("node --test packaging/tests/");
+    assert.ok(derive >= 0 && derive < test, `${name} must derive versions before running tests that require exact metadata`);
   }
 
   // Inspect only the `on:` trigger block (never treat deny-guard strings like `!= 'pull_request_target'` as a trigger!)
