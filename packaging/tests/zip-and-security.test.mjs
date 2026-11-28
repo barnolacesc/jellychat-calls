@@ -74,6 +74,10 @@ test("packagePlugin produces bit-for-bit reproducible ZIPs with root notices, li
       requirePeDll: true
     };
 
+    for (const outputDir of [publishDir, path.join(publishDir, "dist")]) {
+      assert.throws(() => packagePlugin({ ...commonArgs, outputDir }), /outside the published input directory/);
+    }
+
     const res1 = packagePlugin({ ...commonArgs, outputDir: out1 });
     const res2 = packagePlugin({ ...commonArgs, outputDir: out2 });
 

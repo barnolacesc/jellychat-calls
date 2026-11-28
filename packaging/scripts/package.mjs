@@ -88,6 +88,10 @@ export function packagePlugin(options) {
   const resolvedRepoRoot = path.resolve(repoRoot);
   const resolvedPublishDir = path.resolve(publishDir);
   const resolvedOutputDir = path.resolve(outputDir);
+  const relativeOutput = path.relative(resolvedPublishDir, resolvedOutputDir);
+  if (relativeOutput === "" || (!relativeOutput.startsWith(`..${path.sep}`) && relativeOutput !== ".." && !path.isAbsolute(relativeOutput))) {
+    throw new Error("Release output must be outside the published input directory.");
+  }
 
   const licensePath = path.join(resolvedRepoRoot, "LICENSE");
   const attributionPath = path.join(resolvedRepoRoot, "ATTRIBUTION.md");
