@@ -10,7 +10,13 @@ function Header() {
 }
 
 it("styles the header button like the SyncPlay button and shows a Jellyfin-style tooltip", async () => {
-  document.body.innerHTML = '<div id="bar"><button aria-controls="app-sync-play-menu" class="MuiButtonBase-root MuiIconButton-root css-abc Mui-focusVisible"></button></div>';
+  const bar = document.createElement("div");
+  bar.id = "bar";
+  const syncPlayButton = document.createElement("button");
+  syncPlayButton.setAttribute("aria-controls", "app-sync-play-menu");
+  syncPlayButton.className = "MuiButtonBase-root MuiIconButton-root css-abc Mui-focusVisible";
+  bar.append(syncPlayButton);
+  document.body.replaceChildren(bar);
   const root = createRoot(document.createElement("div"));
   try {
     flushSync(() => root.render(createElement(Header)));
@@ -33,6 +39,7 @@ it("styles the header button like the SyncPlay button and shows a Jellyfin-style
   } finally {
     flushSync(() => root.unmount());
     vi.useRealTimers();
-    document.body.innerHTML = "";
+    document.body.replaceChildren();
   }
 });
+

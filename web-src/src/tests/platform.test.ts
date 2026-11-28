@@ -42,15 +42,21 @@ describe("normalizeServerConfig", () => {
 describe("playback detection", () => {
   it("ignores a preview video on Home", () => {
     window.location.hash = "#/home";
-    document.body.innerHTML = "<video></video>";
+    document.body.replaceChildren(document.createElement("video"));
     expect(findVideo()).toBeNull();
     expect(isVideoRoute()).toBe(false);
   });
 
   it("finds the player video on the video route", () => {
     window.location.hash = "#/video";
-    document.body.innerHTML = '<div class="videoPlayerContainer"><video class="htmlvideoplayer"></video></div>';
+    const container = document.createElement("div");
+    container.className = "videoPlayerContainer";
+    const video = document.createElement("video");
+    video.className = "htmlvideoplayer";
+    container.append(video);
+    document.body.replaceChildren(container);
     expect(findVideo()).not.toBeNull();
     expect(isVideoRoute()).toBe(true);
   });
 });
+
