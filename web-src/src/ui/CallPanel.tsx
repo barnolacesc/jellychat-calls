@@ -3,14 +3,17 @@ import type { Side } from "../core/types";
 import { Avatar } from "./Avatar";
 import {
   loadSavedCorner,
+  normalizeCallCorner,
   saveCorner,
   statusLabel,
   useAudioVolumes,
   useCall,
   useMediaDevices,
+  usePhonePortrait,
   useSeparatedStreams,
   useStreamTracks,
-  type CallCorner
+  type CallCorner,
+  type CaptureIssue
 } from "./callState";
 import { Icon } from "./icons";
 
@@ -85,13 +88,24 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
-  const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
+  const dragRef = useRef<{
+    pointerId: number | undefined;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    lastCoords: Coords | null;
+    captureTarget: HTMLElement | null;
+  } | null>(null);
 
   const localTracks = useStreamTracks(state.local);
   const remoteTracks = useStreamTracks(state.remote);
   const { audioStream: remoteAudioStream, videoStream: remoteVideoStream } = useSeparatedStreams(state.remote);
   const devices = useMediaDevices(phase === "precapture" || !!state.local, state.local);
   const volumes = useAudioVolumes(onVideo);
+  const portrait = usePhonePortrait();
+  const portraitPlayback = portrait && onVideo;
+  const effectiveCorner = normalizeCallCorner(corner, portraitPlayback);
   const remoteMediaRef = useRef({
     audioStream: remoteAudioStream,
     videoStream: remoteVideoStream,
@@ -111,13 +125,13 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
     const left = docked && chatOpen && dockSide === "left" && !mobile ? dockWidth + 16 : margin;
     const right = docked && chatOpen && dockSide === "right" && !mobile ? dockWidth + 16 : margin;
     const top = mobile ? 60 : 64;
-    const bottom = onVideo ? (mobile ? 92 : 116) : margin;
+    const bottom = onVideo ? (portrait ? 184 : mobile ? 104 : 116) : margin;
     return { left, right, top, bottom };
-  }, [chatOpen, dockSide, dockWidth, docked, onVideo]);
+  }, [chatOpen, dockSide, dockWidth, docked, onVideo, portrait]);
 
   const clampCoords = useCallback((next: Coords): Coords => {
     const rect = rootRef.current?.getBoundingClientRect();
-    const width = rect?.width || 300;
+    const width = rect?.width || 280;
     const height = rect?.height || 200;
     const safe = getSafeBounds();
     const maxX = Math.max(safe.left, window.innerWidth - width - safe.right);
@@ -218,41 +232,94 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
     saveCorner(next);
   }, []);
 
+  const applyDragMove = useCallback((clientX: number, clientY: number, pointerId?: number) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    if (drag.pointerId !== undefined && pointerId !== undefined && pointerId !== drag.pointerId) return;
+    const dx = clientX - drag.startX;
+    const dy = clientY - drag.startY;
+    const next = clampCoords({ x: drag.originX + dx, y: drag.originY + dy });
+    drag.lastCoords = next;
+    setCoords((prev) => (prev && prev.x === next.x && prev.y === next.y ? prev : next));
+  }, [clampCoords]);
+
+  const finishDrag = useCallback((pointerId?: number) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    if (drag.pointerId !== undefined && pointerId !== undefined && pointerId !== drag.pointerId) return;
+    dragRef.current = null;
+    setDragging(false);
+    if (drag.captureTarget && drag.pointerId !== undefined) {
+      try {
+        drag.captureTarget.releasePointerCapture?.(drag.pointerId);
+      } catch {
+        /* already released */
+      }
+    }
+    if (!drag.lastCoords) return;
+    const rect = rootRef.current?.getBoundingClientRect();
+    const width = rect?.width || 280;
+    const height = rect?.height || 200;
+    const left = drag.lastCoords.x;
+    const top = drag.lastCoords.y;
+    const right = left + width;
+    const bottom = top + height;
+    const safe = getSafeBounds();
+    const nearLeft = Math.abs(left - safe.left) < 22;
+    const nearRight = Math.abs(window.innerWidth - right - safe.right) < 22;
+    const nearTop = Math.abs(top - safe.top) < 22;
+    const nearBottom = Math.abs(window.innerHeight - bottom - safe.bottom) < 22;
+    if ((nearLeft || nearRight) && (nearTop || (!portraitPlayback && nearBottom))) {
+      chooseCorner(`${nearTop ? "top" : "bottom"}-${nearLeft ? "left" : "right"}` as CallCorner);
+    }
+  }, [chooseCorner, getSafeBounds, portraitPlayback]);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const onWinMove = (event: PointerEvent) => applyDragMove(event.clientX, event.clientY, event.pointerId);
+    const onWinUp = (event: PointerEvent) => finishDrag(event.pointerId);
+    window.addEventListener("pointermove", onWinMove);
+    window.addEventListener("pointerup", onWinUp);
+    window.addEventListener("pointercancel", onWinUp);
+    return () => {
+      window.removeEventListener("pointermove", onWinMove);
+      window.removeEventListener("pointerup", onWinUp);
+      window.removeEventListener("pointercancel", onWinUp);
+    };
+  }, [dragging, applyDragMove, finishDrag]);
+
   const onDragDown = (event: React.PointerEvent<HTMLElement>) => {
-    if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+    const target = event.target as HTMLElement | null;
+    const interactive = target?.closest("button, a, input, select, textarea, [role='slider']");
+    if (event.button !== 0 || (interactive && interactive !== event.currentTarget && !interactive.classList.contains("jc-call-drag"))) {
+      return;
+    }
     const rect = rootRef.current?.getBoundingClientRect();
     if (!rect) return;
-    dragRef.current = { startX: event.clientX, startY: event.clientY, originX: rect.left, originY: rect.top };
+    event.stopPropagation();
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: rect.left,
+      originY: rect.top,
+      lastCoords: null,
+      captureTarget: event.currentTarget
+    };
     setDragging(true);
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      /* synthetic or unsupported pointer */
+    }
   };
 
   const onDragMove = (event: React.PointerEvent<HTMLElement>) => {
-    if (!dragRef.current) return;
-    const dx = event.clientX - dragRef.current.startX;
-    const dy = event.clientY - dragRef.current.startY;
-    setCoords(clampCoords({ x: dragRef.current.originX + dx, y: dragRef.current.originY + dy }));
+    applyDragMove(event.clientX, event.clientY, event.pointerId);
   };
 
   const onDragUp = (event: React.PointerEvent<HTMLElement>) => {
-    if (!dragRef.current) return;
-    dragRef.current = null;
-    setDragging(false);
-    try {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    } catch {
-      /* already released */
-    }
-    const rect = rootRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const safe = getSafeBounds();
-    const nearLeft = Math.abs(rect.left - safe.left) < 22;
-    const nearRight = Math.abs(window.innerWidth - rect.right - safe.right) < 22;
-    const nearTop = Math.abs(rect.top - safe.top) < 22;
-    const nearBottom = Math.abs(window.innerHeight - rect.bottom - safe.bottom) < 22;
-    if ((nearLeft || nearRight) && (nearTop || nearBottom)) {
-      chooseCorner(`${nearTop ? "top" : "bottom"}-${nearLeft ? "left" : "right"}` as CallCorner);
-    }
+    finishDrag(event.pointerId);
   };
 
   const onHandleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
@@ -267,11 +334,11 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
       return;
     }
     if (event.shiftKey) {
-      const top = corner.startsWith("top");
-      const left = corner.endsWith("left");
+      const top = effectiveCorner.startsWith("top");
+      const left = effectiveCorner.endsWith("left");
       const nextTop = key === "ArrowUp" ? true : key === "ArrowDown" ? false : top;
       const nextLeft = key === "ArrowLeft" ? true : key === "ArrowRight" ? false : left;
-      chooseCorner(`${nextTop ? "top" : "bottom"}-${nextLeft ? "left" : "right"}` as CallCorner);
+      chooseCorner(normalizeCallCorner(`${nextTop ? "top" : "bottom"}-${nextLeft ? "left" : "right"}` as CallCorner, portraitPlayback));
       return;
     }
     const rect = rootRef.current?.getBoundingClientRect();
@@ -289,10 +356,10 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
   const placementStyle: CSSProperties = coords
     ? { left: coords.x, top: coords.y, right: "auto", bottom: "auto" }
     : {
-        top: corner.startsWith("top") ? safe.top : "auto",
-        bottom: corner.startsWith("bottom") ? safe.bottom : "auto",
-        left: corner.endsWith("left") ? safe.left : "auto",
-        right: corner.endsWith("right") ? safe.right : "auto"
+        top: effectiveCorner.startsWith("top") ? safe.top : "auto",
+        bottom: effectiveCorner.startsWith("bottom") ? safe.bottom : "auto",
+        left: effectiveCorner.endsWith("left") ? safe.left : "auto",
+        right: effectiveCorner.endsWith("right") ? safe.right : "auto"
       };
 
   if (phase === "ended") {
@@ -300,7 +367,8 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
       <aside
         ref={rootRef}
         className="jc-call jc-surface jc-call-notice"
-        data-corner={corner}
+        data-corner={effectiveCorner}
+        data-on-video={onVideo ? "1" : "0"}
         data-custom-pos={coords ? "1" : "0"}
         style={placementStyle}
         aria-label="Call status"
@@ -313,15 +381,18 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
     );
   }
 
-  const label = statusLabel(phase, state.status);
+  const captureIssue = (state as typeof state & { captureIssue?: CaptureIssue }).captureIssue ?? null;
+  const label = statusLabel(phase, state.status, captureIssue);
   const activeCall = phase === "connecting" || phase === "connected" || phase === "reconnecting";
+  const visibleCorners = portraitPlayback ? cornerLabels.filter((item) => item.id.startsWith("top")) : cornerLabels;
 
   return (
     <aside
       ref={rootRef}
       className={"jc-call jc-surface" + (collapsed && activeCall ? " collapsed" : "")}
       data-phase={phase}
-      data-corner={corner}
+      data-corner={effectiveCorner}
+      data-on-video={onVideo ? "1" : "0"}
       data-custom-pos={coords ? "1" : "0"}
       data-dragging={dragging ? "1" : "0"}
       style={placementStyle}
@@ -392,6 +463,10 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
               type="button"
               aria-label="Move call overlay. Use arrow keys to reposition."
               title="Drag or use arrow keys to move"
+              onPointerDown={onDragDown}
+              onPointerMove={onDragMove}
+              onPointerUp={onDragUp}
+              onPointerCancel={onDragUp}
               onKeyDown={onHandleKeyDown}
               onKeyUp={stopKey}
             >
@@ -458,7 +533,7 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
               onClick={() => void session.startMedia({ audio: audioId || undefined, video: videoId || undefined })}
             >
               <Icon name="video" />
-              <span>{state.busy ? "Starting…" : "Start camera & mic"}</span>
+              <span>{state.busy ? "Starting…" : captureIssue ? "Retry camera & mic" : "Start camera & mic"}</span>
             </button>
             <button className="jc-call-btn decline" type="button" onClick={() => void session.end(false)}>
               <Icon name="phoneOff" />
@@ -553,6 +628,10 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
                     type="button"
                     aria-label="Move call overlay. Use arrow keys to reposition."
                     title="Drag or use arrow keys to move"
+                    onPointerDown={onDragDown}
+                    onPointerMove={onDragMove}
+                    onPointerUp={onDragUp}
+                    onPointerCancel={onDragUp}
                     onKeyDown={onHandleKeyDown}
                     onKeyUp={stopKey}
                   >
@@ -722,12 +801,12 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
                   <div className="jc-call-corners" role="group" aria-label="Overlay corner placement">
                     <span>Corner</span>
                     <div className="jc-seg">
-                      {cornerLabels.map((item) => (
+                      {visibleCorners.map((item) => (
                         <button
                           key={item.id}
                           type="button"
                           aria-label={item.label}
-                          aria-pressed={!coords && corner === item.id}
+                          aria-pressed={!coords && effectiveCorner === item.id}
                           onClick={() => chooseCorner(item.id)}
                         >
                           {item.short}

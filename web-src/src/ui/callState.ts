@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { CallClient, initialCallState, type CallRoute, type CallState } from "../core/call";
-import { findVideo } from "../core/host";
+import { findVideo, isPhonePortrait } from "../core/host";
 
 export type MediaKind = "audio" | "video";
 export type DeviceSelection = { audio?: string; video?: string };
 export type DeviceOption = { deviceId: string; label: string };
 export type CallCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+export type CaptureIssue = "permission-denied" | "failed" | null;
 
 export type CallPhase =
   | "idle"
@@ -77,6 +78,12 @@ export function saveCorner(corner: CallCorner): void {
   writeStorage(callCornerKey, corner);
 }
 
+/** Normalize bottom corner presets to the top edge during portrait playback where captions and controls sit at the bottom. */
+export function normalizeCallCorner(corner: CallCorner, portraitPlayback: boolean): CallCorner {
+  if (!portraitPlayback || !corner.startsWith("bottom")) return corner;
+  return corner.endsWith("left") ? "top-left" : "top-right";
+}
+
 /** Derive a UI phase from CallState and any in-flight invite target. */
 export function deriveCallPhase(state: CallState, initiatingName: string | null): CallPhase {
   const { call, local, status } = state;
@@ -99,7 +106,7 @@ export function deriveCallPhase(state: CallState, initiatingName: string | null)
   return "connecting";
 }
 
-export function statusLabel(phase: CallPhase, rawStatus: string): string {
+export function statusLabel(phase: CallPhase, rawStatus: string, captureIssue: CaptureIssue = null): string {
   if (phase === "reconnecting") {
     return /reconnect/i.test(rawStatus) ? rawStatus : "Reconnecting…";
   }
@@ -107,7 +114,12 @@ export function statusLabel(phase: CallPhase, rawStatus: string): string {
   if (phase === "connecting") return rawStatus || "Connecting…";
   if (phase === "incoming") return "Incoming call";
   if (phase === "inviting" || phase === "initiating") return rawStatus || "Calling…";
-  if (phase === "precapture") return rawStatus || "Ready to join";
+  if (phase === "precapture") {
+    if (captureIssue === "permission-denied") return "Permission needed";
+    if (captureIssue === "failed") return "Capture unavailable";
+    if (rawStatus && /denied|permission|settings|failed|unable/i.test(rawStatus)) return "Permission needed";
+    return rawStatus || "Ready to join";
+  }
   return rawStatus;
 }
 
@@ -503,4 +515,23 @@ export function useNativeVideoFullscreen(onVideo: boolean): boolean {
   }, [onVideo]);
 
   return nativeFull;
+}
+
+/** Tracks whether the viewport matches the narrow portrait phone layout. */
+export function usePhonePortrait(): boolean {
+  const [portrait, setPortrait] = useState(isPhonePortrait);
+
+  useEffect(() => {
+    const sync = () => setPortrait(isPhonePortrait());
+    const media = window.matchMedia?.("(max-width: 640px) and (orientation: portrait)");
+    sync();
+    media?.addEventListener?.("change", sync);
+    window.addEventListener("resize", sync);
+    return () => {
+      media?.removeEventListener?.("change", sync);
+      window.removeEventListener("resize", sync);
+    };
+  }, []);
+
+  return portrait;
 }
