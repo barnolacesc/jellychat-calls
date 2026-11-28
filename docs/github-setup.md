@@ -40,6 +40,7 @@ Configure rules manually in **Settings → Rules → Rulesets** (or **Branch pro
     - `Infra/Dev Playwright (disabled)`
     - `Infra/Dev Playwright (enabled)`
   - Add `call` (or the CodeQL check name) from `.github/workflows/codeql.yaml` if Code Scanning is enabled for your repository visibility/plan.
+  - *Note:* `Infra/Dev WebKit media compatibility (non-blocking)` runs with `continue-on-error: true` as a Linux synthetic-lab diagnostic and should **not** be added as a required status check.
   - *Note:* `.github/workflows/build.yaml` deliberately avoids `paths-ignore` so docs-only pull requests still report all required status checks instead of hanging in `Expected`.
 
 ### Release Tag Ruleset (`v*`)
@@ -123,18 +124,32 @@ All CI logic lives in [`scripts/ci/`](../scripts/ci/) so every check can be run 
 
 ## 8. Disposable `infra/dev` Integration and Packaging Lock-Change Requests
 
-### Disposable `infra/dev` Smoke/Security & Playwright Split
+### Disposable `infra/dev` Smoke/Security & Split Playwright
 
-`.github/workflows/build.yaml` wires `infra-dev-smoke` and `playwright` (`disabled` and `enabled` matrix modes) through [`scripts/ci/infra-dev.sh`](../scripts/ci/infra-dev.sh):
+`.github/workflows/build.yaml` wires `infra-dev-smoke`, gating `playwright` (`disabled` and `enabled` matrix modes), and non-blocking `webkit-compat` directly through [`scripts/ci/infra-dev.sh`](../scripts/ci/infra-dev.sh) and [`infra/dev`](../infra/dev):
 
-- Strictly local/disposable only: rejects non-local `JELLYFIN_URL` values and never touches production servers or `k3s`.
-- Automatically picks up `infra/dev/` entrypoints (`infra/dev/smoke-security.sh`, `infra/dev/smoke.sh`, `infra/dev/security.sh`, `infra/dev/playwright.sh`, `infra/dev/down.sh`) once merged.
-- Set repository variable `REQUIRE_INFRA_DEV=true` once `infra/dev/` is present on `main` so missing `infra/dev/` scripts fail rather than warn-skipping.
+- **Strict isolation & cleanup:** Each run allocates a unique `COMPOSE_PROJECT_NAME` and an isolated `mktemp -d` state directory under `.local/`, enforces loopback-only bindings, rejects non-local `JELLYFIN_URL` values, warns on Kubernetes env vars, never logs synthetic credentials (`turn-secret`, `test-users.json`, `credentials.json`, TLS keys), and always tears down containers/volumes via `infra/dev destroy` + state cleanup on exit.
+- **No configure-to-skip core CI:** `infra/dev` is mandatory for smoke, security, and gating Playwright runs.
+- **Smoke & security (`smoke-security`):** Executes `infra/dev check`, `infra/dev start`, `infra/dev smoke`, `infra/dev security`, and optionally `infra/dev verify-abi` when `RUN_VERIFY_ABI=true` (repository variable) or `RUN_VERIFY_ABI=1` (local env).
+- **Gating Playwright (`disabled` and `enabled`):**
+  - `disabled`: runs `JELLYCHAT_CALLS_ENABLED=false` across gating `chromium,firefox` engines (`disabled` chat-only regression).
+  - `enabled`: runs `JELLYCHAT_CALLS_ENABLED=true` across gating `chromium,firefox` engines with real media decoding across `direct`, `relay-udp`, and `relay-tls` (`media,renewal,reconnect,layouts,permission-denied`).
+- **Linux WebKit diagnostic (`webkit-compat`):** Linux WebKit TURN TLS connectivity fails in the isolated synthetic lab (diagnostic limitation of Linux WebKit, not real Safari on macOS/iOS). Therefore `webkit-compat` runs separately and non-blockingly (`continue-on-error: true`, `direct` media smoke), or can be invoked standalone locally:
+
+```bash
+bash ./scripts/ci/infra-dev.sh webkit-compat
+```
+
+or directly via `infra/dev`:
+
+```bash
+JELLYCHAT_CALLS_ENABLED=true JELLYCHAT_BROWSER_ENGINE=webkit JELLYCHAT_BROWSER_MODE=direct JELLYCHAT_BROWSER_SCENARIO=media /bin/sh ./infra/dev calls-browser
+```
 
 ### Packaging Lock-Change Requests (Not Modified Here)
 
 Per repository ownership boundaries, dependency manifests and lockfiles (`web-src/package.json`, `web-src/package-lock.json`, `*.csproj`) are reserved by packaging. If the team wants dedicated external lint/E2E/NuGet lock tooling beyond the deterministic gates already active, packaging should review and commit the following lockfile changes:
 
 1. **Frontend lint/format (optional upgrade over `scripts/ci/frontend-lint.mjs`):** Add `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, and `prettier` to `web-src/package.json` `devDependencies` with `"lint"` and `"format:check"` scripts, and regenerate `web-src/package-lock.json`. (`scripts/ci/frontend.sh` already invokes `npm run lint` and `npm run format:check` automatically if present.)
-2. **Playwright test runner:** Add `@playwright/test` (or `playwright-core` if shared with `scripts/screenshots.mjs`) to the appropriate dev/E2E manifest and lockfile when `infra/dev/playwright.sh` is wired.
+2. **Playwright test runner:** Keep `tests/browser/package.json` and `tests/browser/package-lock.json` managed via packaging alongside any `web-src` test tooling.
 3. **NuGet lockfile (optional if OSV-Scanner NuGet scanning without SBOM is desired):** Enable `<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>` in `.csproj` / `Directory.Build.props` and commit `packages.lock.json`.

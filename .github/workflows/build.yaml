@@ -168,7 +168,7 @@ jobs:
 
       - name: Run disposable infra/dev smoke and security checks
         env:
-          ALLOW_UNCONFIGURED_INFRA_DEV: ${{ vars.REQUIRE_INFRA_DEV == 'true' && '0' || '1' }}
+          RUN_VERIFY_ABI: ${{ vars.RUN_VERIFY_ABI == 'true' && '1' || '0' }}
         run: bash ./scripts/ci/infra-dev.sh smoke-security
 
   playwright:
@@ -190,7 +190,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run Playwright suite (${{ matrix.mode }})
-        env:
-          ALLOW_UNCONFIGURED_INFRA_DEV: ${{ vars.REQUIRE_INFRA_DEV == 'true' && '0' || '1' }}
+      - name: Run gating Chromium & Firefox Playwright suite (${{ matrix.mode }})
         run: bash ./scripts/ci/infra-dev.sh playwright "${{ matrix.mode }}"
+
+  webkit-compat:
+    name: Infra/Dev WebKit media compatibility (non-blocking)
+    needs:
+      - infra-dev-smoke
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run non-blocking Linux WebKit direct media compatibility smoke
+        run: bash ./scripts/ci/infra-dev.sh webkit-compat
