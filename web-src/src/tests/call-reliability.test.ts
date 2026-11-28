@@ -178,6 +178,7 @@ describe("CallClient Phase 3 reliability and device contract", () => {
       peers: [],
       status: "",
       busy: false,
+      captureIssue: null,
       local: null,
       remote: null
     });

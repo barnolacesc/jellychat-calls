@@ -8,8 +8,10 @@ type PollResponse = {
   signals: Array<Record<string, unknown>>;
 };
 
-const requestCalls: Array<{ path: string; body?: Record<string, unknown> }> = [];
-let pollHandler: ((index: number, signal?: AbortSignal) => Promise<PollResponse>) | null = null;
+type PollQuery = { callId?: string; version?: number; after?: number };
+
+const requestCalls: Array<{ path: string; query?: PollQuery; body?: Record<string, unknown> }> = [];
+let pollHandler: ((query: PollQuery | undefined, signal?: AbortSignal) => Promise<PollResponse>) | null = null;
 let iceServersResponse: RTCIceServer[] = [];
 
 vi.mock("../core/api", () => {
@@ -21,15 +23,20 @@ vi.mock("../core/api", () => {
     }
   }
 
-  let pollIndex = 0;
   return {
     ApiError,
-    request: async (reqPath: string, options: { body?: Record<string, unknown>; signal?: AbortSignal } = {}) => {
-      requestCalls.push({ path: reqPath, body: options.body });
-      if (reqPath === "/JellyChat/Calls" && !options.body) {
-        pollIndex += 1;
-        if (pollHandler) return pollHandler(pollIndex, options.signal);
+    request: async (
+      reqPath: string,
+      options: { query?: PollQuery; body?: Record<string, unknown>; signal?: AbortSignal } = {}
+    ) => {
+      requestCalls.push({ path: reqPath, query: options.query, body: options.body });
+      if (reqPath === "/JellyChat/Calls" && options.body === undefined) {
+        if (pollHandler) return pollHandler(options.query, options.signal);
         return new Promise((_resolve, reject) => {
+          if (options.signal?.aborted) {
+            reject(new Error("aborted"));
+            return;
+          }
           options.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
         });
       }
@@ -191,16 +198,24 @@ async function startClientWithCall(accepted: boolean, initiator = false) {
   const states: CallState[] = [];
   let latest: CallState = initialCallState;
   let releaseNextPoll: ((next: PollResponse) => void) | null = null;
+  let pollIndex = 0;
 
-  pollHandler = (index, signal) => {
-    if (index === 1) {
+  pollHandler = (query, signal) => {
+    pollIndex += 1;
+    if (pollIndex === 1) {
+      expect(query).toEqual({ callId: undefined, version: undefined, after: 0 });
       return Promise.resolve({
         call: { id: "call-1", initiator, accepted, peerName: "Viewer B", version: 1, generation: 1 },
         peers: [{ sessionId: "peer-b", name: "Viewer B" }],
         signals: []
       });
     }
+    expect(query?.callId).toBe("call-1");
     return new Promise<PollResponse>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new Error("aborted"));
+        return;
+      }
       releaseNextPoll = resolve;
       signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
     });
@@ -210,13 +225,17 @@ async function startClientWithCall(accepted: boolean, initiator = false) {
     latest = next;
     states.push(next);
   });
-  void client.run();
+  const running = client.run();
   await vi.waitFor(() => expect(latest.call?.id).toBe("call-1"));
   return {
     client,
     states,
     getState: () => latest,
-    pushPoll: (next: PollResponse) => releaseNextPoll?.(next)
+    pushPoll: (next: PollResponse) => releaseNextPoll?.(next),
+    stop: async () => {
+      client.dispose();
+      await running;
+    }
   };
 }
 
@@ -288,7 +307,7 @@ describe("capture permission classification", () => {
 describe("CallClient capture gesture and permission denial recovery", () => {
   it("never triggers capture on incoming invite or invite acceptance", async () => {
     const media = installMediaStubs(async (c) => makeStream(c));
-    const { client, getState, pushPoll } = await startClientWithCall(false, false);
+    const { client, getState, pushPoll, stop } = await startClientWithCall(false, false);
 
     try {
       await client.accept();
@@ -305,7 +324,7 @@ describe("CallClient capture gesture and permission denial recovery", () => {
       expect(getState().local).toBeNull();
       expect(getState().captureIssue).toBeNull();
     } finally {
-      client.dispose();
+      await stop();
     }
   });
 
@@ -330,7 +349,7 @@ describe("CallClient capture gesture and permission denial recovery", () => {
       value: { query: vi.fn(async () => permissionStatus) }
     });
 
-    const { client, getState } = await startClientWithCall(true, true);
+    const { client, getState, stop } = await startClientWithCall(true, true);
 
     try {
       await client.startMedia("direct");
@@ -370,7 +389,7 @@ describe("CallClient capture gesture and permission denial recovery", () => {
       expect(getState().local?.getTracks()).toHaveLength(2);
       expect(getState().status).toBe("Connecting…");
     } finally {
-      client.dispose();
+      await stop();
     }
 
     expect(createdTracks.every((track) => track.readyState === "ended")).toBe(true);
@@ -382,7 +401,7 @@ describe("CallClient capture gesture and permission denial recovery", () => {
       throw new DOMException("Device in use: Studio Mic (deviceId=mic-secret-77)", "NotReadableError");
     });
 
-    const { client, getState } = await startClientWithCall(true, false);
+    const { client, getState, stop } = await startClientWithCall(true, false);
 
     try {
       await client.startMedia("direct");
@@ -393,7 +412,7 @@ describe("CallClient capture gesture and permission denial recovery", () => {
       expect(getState().local).toBeNull();
       expect(FakeRTCPeerConnection.instances).toHaveLength(0);
     } finally {
-      client.dispose();
+      await stop();
     }
   });
 
@@ -410,7 +429,7 @@ describe("CallClient capture gesture and permission denial recovery", () => {
       return makeStream(constraints);
     });
 
-    const { client, getState } = await startClientWithCall(true, true);
+    const { client, getState, stop } = await startClientWithCall(true, true);
 
     try {
       await client.startMedia("direct");
@@ -436,7 +455,7 @@ describe("CallClient capture gesture and permission denial recovery", () => {
       expect(getState().status).toBe("Connected");
       expect(getState().local?.getVideoTracks()).toHaveLength(1);
     } finally {
-      client.dispose();
+      await stop();
     }
   });
 
@@ -446,7 +465,7 @@ describe("CallClient capture gesture and permission denial recovery", () => {
       rejectCapture = reject;
     }));
 
-    const { client, getState } = await startClientWithCall(true, false);
+    const { client, getState, stop } = await startClientWithCall(true, false);
 
     try {
       const pending = client.startMedia("direct");
@@ -463,7 +482,7 @@ describe("CallClient capture gesture and permission denial recovery", () => {
       expect(getState().status).toBe("Call ended.");
       expect(getState().captureIssue).toBeNull();
     } finally {
-      client.dispose();
+      await stop();
     }
   });
 });
