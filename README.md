@@ -20,7 +20,7 @@ Film: "Big Buck Bunny", (c) 2008 Blender Foundation, [CC BY 3.0](https://creativ
 
 *Captured in a disposable Jellyfin 12.4 Chromium lab session using synthetic media.*
 
-Quick navigation: [Install, Upgrade & Rollback](#install-upgrade-and-rollback) · [Compatibility](#compatibility-and-verification-scope) · [Calls & TURN Setup](docs/calls.md) · [Generic Coturn Examples](examples/coturn/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Phase 5 Publication Checklist](docs/phase5-publication-checklist.md)
+Quick navigation: [Install, Upgrade & Rollback](#install-upgrade-and-rollback) · [Compatibility](#compatibility-and-verification-scope) · [Architecture](docs/architecture.md) · [Calls & TURN Setup](docs/calls.md) · [Generic Coturn Examples](examples/coturn/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Release](docs/release.md) · [Phase 5 Publication Checklist](docs/phase5-publication-checklist.md)
 
 ## Features
 
@@ -110,14 +110,18 @@ Open **Dashboard -> Plugins -> JellyChat** (or **JellyChat Calls**).
 
 ## Compatibility and verification scope
 
-- **Jellyfin server:** Targets the Jellyfin `12.0.0.0` plugin ABI; lab-tested on Jellyfin `12.0` and `12.4`.
-- **Web browsers (lab-tested):** Chromium, Firefox, and Linux WebKit in a local lab environment.
-- **Not yet verified:** No real plugin catalog release, no physical macOS/iOS Safari verification, and no physical two-home (cross-NAT WAN) pilot has been run yet. Verification runs again after this documentation pass.
+- **Jellyfin 12.0 (`12.0.0.0` ABI):** Plugin injection, auth, SyncPlay, chat, and the security suite passed in lab; the WebRTC media matrix ran on `12.4` rather than `12.0`.
+- **Jellyfin 12.4 (lab media matrix with synthetic media):**
+  - **Chromium & Firefox:** Decoded bidirectional audio and video over direct, TURN UDP, and TURN TLS.
+  - **Linux WebKit:** Decoded bidirectional audio and video over direct and TURN UDP; TURN TLS failed to connect.
+- **Not yet verified:** No real plugin catalog or public release, no physical macOS/iOS Safari verification, and no physical two-home (cross-NAT WAN) pilot yet.
 - **Dev & deployment templates:** Disposable Caddy (for local HTTPS) and optional Coturn in local test setups are dev tooling only—not personal or production infrastructure. The Coturn examples under [examples/coturn/](examples/coturn/README.md) are unverified reference templates and have not been tested on live hosts or a cluster.
 
-| Client | Support |
+| Client / Matrix | Lab / Support Status |
 | --- | --- |
-| Jellyfin Web (desktop browsers) | Supported (lab-tested on Chromium, Firefox, Linux WebKit). |
+| Jellyfin `12.0` server (injection, auth, SyncPlay, chat, security) | Passed in lab (media matrix not run on `12.0`). |
+| Jellyfin Web — Chromium & Firefox (`12.4` lab) | Bidirectional audio/video decoded over direct, TURN UDP, and TURN TLS. |
+| Jellyfin Web — Linux WebKit (`12.4` lab, synthetic media) | Bidirectional audio/video decoded over direct and TURN UDP; TURN TLS failed to connect. |
 | Jellyfin Desktop and Jellium | Supported for chat; call behavior depends on the embedded webview's WebRTC/media support. |
 | Tablet and phone browsers | Chat supported (portrait bottom sheet and landscape); WebRTC calls depend on browser media/fullscreen limits and lack physical Safari verification. |
 | Official Jellyfin iOS app | Chat works outside playback only; native video playback does not allow web overlays. |
@@ -126,10 +130,11 @@ Other native Jellyfin clients that do not use Jellyfin Web are not targets.
 
 ## Documentation
 
+- [Architecture](docs/architecture.md): topology diagram, Jellyfin auth/SyncPlay scoping, STUN/TURN & independent media plane, privacy trust boundaries, and assumptions.
 - [Calls & TURN Setup](docs/calls.md): opt-in call config, `StunUrls`/`TurnRelayOnly`/`TurnUrls`/`TurnSecretFile`, packet/port/NAT flow, TLS/quota/privacy/security trade-offs, and platform differences.
 - [TURN Deployment Examples](examples/coturn/README.md): generic Coturn templates for Linux, Docker Compose, and Kubernetes.
 - [Development](docs/development.md): single-repo layout, frontend build, .NET publish, disposable dev deploy, and tests.
-- [Release](docs/release.md): version bump, build, zip packaging, GitHub release asset, and manifest update flow.
+- [Release](docs/release.md): `calls-v` namespace, four-part version mapping, standalone catalogs (`catalog/stable/manifest.json`, `catalog/preview/manifest.json`), `packaging/README.md`, and approval gates.
 - [Phase 5 Publication Checklist](docs/phase5-publication-checklist.md): candidate private approval, automated checks, real pilot, and repository setup gates before public release.
 - [Troubleshooting](docs/troubleshooting.md): upgrade/rollback conflicts, chat, calls, fail-closed TURN, reverse proxy checks, and `JellyChat.debug()`.
 - [Contributing](.github/CONTRIBUTING.md): scope, PR titles, and the checks to run.
