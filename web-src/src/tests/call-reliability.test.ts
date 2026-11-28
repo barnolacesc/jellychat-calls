@@ -152,13 +152,16 @@ describe("CallClient Phase 3 reliability and device contract", () => {
     });
 
     fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.endsWith("/Ice")) {
-        return new Response(JSON.stringify([{
-          urls: ["turn:lab:3478?transport=udp"],
-          username: `${Math.floor(Date.now() / 1000) + 600}:call:a`,
-          credential: "cred"
-        }]), { status: 200 });
+      const parsedUrl = new URL(String(input));
+      if (parsedUrl.pathname.endsWith("/Ice") && parsedUrl.searchParams.get("includePolicy") === "true") {
+        return new Response(JSON.stringify({
+          iceServers: [{
+            urls: ["turn:lab:3478?transport=udp"],
+            username: `${Math.floor(Date.now() / 1000) + 600}:call:a`,
+            credential: "cred"
+          }],
+          iceTransportPolicy: "all"
+        }), { status: 200 });
       }
       return new Response(null, { status: 204 });
     });
@@ -330,14 +333,17 @@ describe("CallClient Phase 3 reliability and device contract", () => {
     let clock = 1_700_000_000_000;
     let iceFetches = 0;
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.endsWith("/Ice")) {
+      const parsedUrl = new URL(String(input));
+      if (parsedUrl.pathname.endsWith("/Ice") && parsedUrl.searchParams.get("includePolicy") === "true") {
         iceFetches += 1;
-        return new Response(JSON.stringify([{
-          urls: ["turns:lab:5349?transport=tcp"],
-          username: `${Math.floor(clock / 1000) + 60}:call-4:a`,
-          credential: `cred-${iceFetches}`
-        }]), { status: 200 });
+        return new Response(JSON.stringify({
+          iceServers: [{
+            urls: ["turns:lab:5349?transport=tcp"],
+            username: `${Math.floor(clock / 1000) + 60}:call-4:a`,
+            credential: `cred-${iceFetches}`
+          }],
+          iceTransportPolicy: "relay"
+        }), { status: 200 });
       }
       return new Response(null, { status: 204 });
     });
@@ -394,8 +400,12 @@ describe("CallClient Phase 3 reliability and device contract", () => {
 
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.endsWith("/Ice")) {
-        return new Response(JSON.stringify([]), { status: 200 });
+      const parsedUrl = new URL(url);
+      if (parsedUrl.pathname.endsWith("/Ice") && parsedUrl.searchParams.get("includePolicy") === "true") {
+        return new Response(JSON.stringify({
+          iceServers: [],
+          iceTransportPolicy: "all"
+        }), { status: 200 });
       }
       if (url.includes("/JellyChat/Calls?")) {
         pollStep += 1;
