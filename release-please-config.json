@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "separate-pull-requests": true,
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "package-name": "jellychat-calls",
+      "component": "calls",
+      "include-component-in-tag": true,
+      "include-v-in-tag": true,
+      "tag-separator": "-",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true,
+      "changelog-path": "packaging/CHANGELOG.md",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "packaging/version.json",
+          "jsonpath": "$.semver"
+        }
+      ]
+    }
+  }
+}

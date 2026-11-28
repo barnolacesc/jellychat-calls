@@ -1,0 +1,17 @@
+---
+name: "JellyChat Calls"
+guid: "8cad27a9-36a6-4fa4-82a9-95a77ecf9ee8"
+version: "{{JELLYFIN_VERSION}}"
+targetAbi: "12.0.0.0"
+framework: "net10.0"
+overview: "Voice and video calls for Jellyfin SyncPlay watch parties."
+description: >
+  Adds peer-assisted audio and video calls to Jellyfin Web clients for
+  SyncPlay sessions inside the Jellyfin plugin host without requiring a
+  separate chat or media server.
+category: "General"
+owner: "jellychat-calls"
+artifacts:
+- "Jellyfin.Plugin.JellyChatCalls.dll"
+changelog: >
+  {{CHANGELOG}}

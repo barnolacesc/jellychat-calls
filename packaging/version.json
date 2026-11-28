@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "productName": "JellyChat Calls",
+  "slug": "jellychat-calls",
+  "guid": "8cad27a9-36a6-4fa4-82a9-95a77ecf9ee8",
+  "assemblyName": "Jellyfin.Plugin.JellyChatCalls.dll",
+  "targetAbi": "12.0.0.0",
+  "framework": "net10.0",
+  "tagPrefix": "calls-v",
+  "semver": "0.0.0",
+  "jellyfinVersion": "0.0.0.10000",
+  "channel": "stable"
+}

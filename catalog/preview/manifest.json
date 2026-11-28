@@ -1,0 +1,11 @@
+[
+  {
+    "guid": "8cad27a9-36a6-4fa4-82a9-95a77ecf9ee8",
+    "name": "JellyChat Calls",
+    "overview": "Voice and video calls for Jellyfin SyncPlay watch parties.",
+    "description": "Adds peer-assisted audio and video calls to Jellyfin Web clients for SyncPlay sessions inside the Jellyfin plugin host without requiring a separate chat or media server.",
+    "owner": "jellychat-calls",
+    "category": "General",
+    "versions": []
+  }
+]
