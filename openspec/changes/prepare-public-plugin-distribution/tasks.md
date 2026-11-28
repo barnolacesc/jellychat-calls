@@ -8,18 +8,22 @@
 - [x] Review `openspec/specs/jellychat-security/spec.md` and `openspec/config.yaml` to confirm canonical specs are privacy-clean and preserved.
 
 ## 2. Verified Disposable Lab, Catalog, ABI & Browser Matrix
-- [x] Verify native Jellyfin `12.4` HTTPS catalog lifecycle via `packaging/scripts/jellyfin-disposable-harness.mjs` (runtime build `803e47a`): package accepted, preview `0.1.0.4001` installed, upgraded to preview `0.1.0.4002` and stable `0.1.0.10000`, rolled back to preview `0.1.0.4002`, uninstalled cleanly, and distinct plugin GUID/assembly verified. *(Evidence placeholder: `<attach-catalog-harness-803e47a-log>`)*
-- [x] Verify stock Jellyfin `12.0` runtime ABI compatibility: plugin injection, authentication, SyncPlay, chat, and security checks passed. *(Evidence placeholder: `<attach-abi-12.0-smoke-log>`)*
-- [x] Verify Jellyfin `12.4` Chromium (`direct`, `relay-udp`, `relay-tls` via native capture, plus `disabled` chat-only) and Firefox (`direct`, `relay-udp`, `relay-tls` via native capture). *(Evidence placeholder: `<attach-chromium-firefox-12.4-report>`)*
-- [x] Record Linux WebKit `12.4` browser QA distinction: synthetic capture decoded `direct` and `relay-udp`, while `relay-tls` (`TURN TLS`) did not connect. *(Evidence placeholder: `<attach-webkit-12.4-report>`)*
+- [x] Verify native Jellyfin `12.4` HTTPS catalog lifecycle via `packaging/scripts/jellyfin-disposable-harness.mjs` (runtime build `803e47a`): package accepted, preview `0.1.0.4001` installed, upgraded to preview `0.1.0.4002` and stable `0.1.0.10000`, rolled back to preview `0.1.0.4002`, uninstalled cleanly, and distinct plugin GUID/assembly verified.
+- [x] Verify stock Jellyfin `12.0` runtime ABI compatibility: plugin injection, authentication, SyncPlay, chat, and security checks passed.
+- [x] Verify Jellyfin `12.4` Chromium (`direct`, `relay-udp`, `relay-tls` via native capture, plus `disabled` chat-only) and Firefox (`direct`, `relay-udp`, `relay-tls` via native capture).
+- [x] Record Linux WebKit `12.4` browser QA distinction: synthetic capture decoded `direct` and `relay-udp`, while the tested ICE stack rejected the private lab CA on TURN TLS. See [WebKit TURN TLS](../../../docs/webkit-turn-tls.md).
 
-## 3. Open Security, CI & Licensing Gates (Do Not Mark Done Until Completed)
-- [ ] Complete repeat Gitleaks secret scan across all Git refs and candidate working tree (`in progress`). *(Evidence placeholder: `<attach-gitleaks-all-refs-report>`)*
-- [ ] Triage and document the runtime image scan finding (one critical unfixed base-image finding in the Jellyfin base image; track upstream base image updates without embedding private paths). *(Evidence placeholder: `<attach-runtime-image-scan-summary>`)*
+## 3. Security, CI and licensing
+- [ ] Repeat Gitleaks and manual privacy review on the exact candidate and release archives.
+- [x] Assess each runtime image advisory and available fixes on the pinned amd64 and arm64 images. See [runtime image review](../../../docs/runtime-image-security.md).
 - [ ] Execute hosted GitHub Actions CI verification (only static workflow syntax has been checked; no hosted Actions run executed yet). *(Evidence placeholder: `<attach-hosted-ci-run-url>`)*
-- [ ] Complete final GPL-3.0 license, modified-work notice, attribution, and full workspace `npm sbom` / `.NET` reproducibility sign-off. *(Evidence placeholder: `<attach-sbom-license-checklist>`)*
+- [x] Verify GPLv3, upstream and runtime notices, the release license inventory, and the published source archive layout.
 
-## 4. Open Physical Pilot, Safari & Release Authorization Gates
+- [x] Verify immutable publication checks and release version synchronization with local release tests.
+- [x] Verify the portrait caption regression on Firefox and Chromium at 390×844.
+- [ ] Verify the latest candidate catalog lifecycle and preserved preferences.
+
+## 4. Open physical pilot, Safari and release authorization
 - [ ] Complete real Safari WebRTC + TURN TLS verification on macOS/iOS (distinguished from Linux WebKit synthetic-capture run where TURN TLS did not connect). *(Evidence placeholder: `<attach-safari-verification-report>`)*
 - [ ] Complete user's real two-home physical-device pilot (`physical-pilot: open`) with real camera/microphone hardware over separate networks and Coturn TLS. *(Evidence placeholder: `<attach-two-home-pilot-report>`)*
 - [ ] Obtain mandatory maintainer release authorizations before lifting the `no-publish` hold (no public release, tag push, or upstream PR may occur beforehand). *(Evidence placeholder: `<attach-release-authorization-record>`)*
