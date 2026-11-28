@@ -1,7 +1,7 @@
-using Jellyfin.Plugin.JellyChat.Api;
-using Jellyfin.Plugin.JellyChat.Infrastructure;
 using System.Security.Cryptography;
 using System.Text;
+using Jellyfin.Plugin.JellyChat.Api;
+using Jellyfin.Plugin.JellyChat.Infrastructure;
 
 namespace Jellyfin.Plugin.JellyChat.Tests;
 
