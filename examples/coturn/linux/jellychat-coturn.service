@@ -1,0 +1,36 @@
+# Reference systemd unit for Coturn on Linux (untested template).
+# Expects:
+#   - /etc/coturn/turnserver.conf.template (0644 root:turnserver)
+#   - /etc/coturn/turn-secret              (0400 turnserver:turnserver, >= 32 chars)
+#
+# Jellyfin reads its own copy (or mounted secret) via TurnSecretFile / JELLYCHAT_TURN_SECRET_FILE.
+
+[Unit]
+Description=Coturn TURN server for JellyChat Calls
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=turnserver
+Group=turnserver
+RuntimeDirectory=coturn
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStartPre=/bin/sh -c 'umask 077; cp /etc/coturn/turnserver.conf.template /run/coturn/turnserver.conf && printf "\nstatic-auth-secret=%s\n" "$(tr -d "\r\n" < /etc/coturn/turn-secret)" >> /run/coturn/turnserver.conf'
+ExecStart=/usr/bin/turnserver -n -c /run/coturn/turnserver.conf
+Restart=on-failure
+RestartSec=5s
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/etc/coturn
+# Uncomment only if listening on privileged ports (< 1024, such as 443):
+# CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+# AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

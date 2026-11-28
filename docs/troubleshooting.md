@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Open the browser developer console in the Jellyfin Web client when checking JellyChat state.
+Open the browser developer console in the Jellyfin Web client when checking JellyChat Calls state.
 
 ## Quick check
 
@@ -8,7 +8,13 @@ Open the browser developer console in the Jellyfin Web client when checking Jell
 JellyChat.debug()
 ```
 
-The snapshot shows whether you are signed in, which SyncPlay group JellyChat sees, the last event number it received, and the settings it resolved. It contains no tokens and no password data.
+The snapshot shows whether you are signed in, which SyncPlay group JellyChat sees, the last event number it received, and the settings it resolved (including `serverConfig.callsEnabled`). It contains no tokens, no room password data, and no TURN secret.
+
+## Upgrading or switching from original JellyChat
+
+- **Uninstall original `itsmeares/jellychat` first:** Both plugins use the same plugin GUID, `/JellyChat/*` routes, and `/JellyChat/Assets/*` filenames. If both are installed, Jellyfin can fail to load or serve conflicting scripts.
+- **Restart Jellyfin** after uninstalling the original plugin and again after installing JellyChat Calls, then reload the browser page.
+- **No automatic migration:** Settings and in-memory room passwords do not migrate automatically between separate installations. Re-apply custom CSS or admin choices manually.
 
 ## Chat button missing
 
@@ -19,6 +25,19 @@ The snapshot shows whether you are signed in, which SyncPlay group JellyChat see
 - Check `JellyChat.debug().room.inGroup`. If it is `false` while you are in a group, check the Jellyfin server log for SyncPlay errors.
 
 If the header button is hidden but you are in a group, press `C` or open the player and use the JellyChat button there.
+
+## Video calls not showing or failing to connect
+
+- **Calls are off by default:** Check `JellyChat.debug().serverConfig.callsEnabled`. An admin must turn on **Enable two-person video calls** under **Dashboard -> Plugins -> JellyChat -> Calls** (or set `JELLYCHAT_CALLS_ENABLED=true`).
+- **Room locked:** If the room has a password, unlock it first before starting or accepting a call.
+- **Browser blocks camera/microphone:** Browsers require a secure context (`https://`, or `http://localhost` / `127.0.0.1`). Accessing Jellyfin over plain `http://` on a LAN IP blocks `getUserMedia`.
+- **No peer appears in the call tray:** Both users must be signed in on separate accounts in the same SyncPlay group and actively polling.
+- **Call connects on LAN but fails across networks / fails with TURN:**
+  - Verify `TurnUrls` uses valid `turn:` or `turns:` endpoints (up to 4) and `TurnSecretFile` points to a readable file on the Jellyfin server with at least 32 characters matching Coturn's `static-auth-secret`.
+  - Check that `3478/udp`, `3478/tcp`, `5349/tcp` (if using `turns:`), and the Coturn `min-port`-`max-port` UDP relay range are open and forwarded to Coturn.
+  - For `turns:`, confirm the certificate is issued by a trusted CA and matches the hostname in `TurnUrls`.
+  - Check that host/cluster firewall rules match your true topology without blocking valid WAN relay traffic.
+- **Platform caveats:** Chromium, Firefox, and Linux WebKit have been lab-tested; physical macOS/iOS Safari and physical two-home WAN setups are not yet verified. On WebKit/iOS, native fullscreen video hides HTML overlays and browser volume sliders may be read-only.
 
 ## Messages not appearing on another device
 
@@ -38,15 +57,16 @@ Leaving and rejoining the group revokes that session's access. When the last par
 
 ## Settings do not save
 
-User settings are stored in your Jellyfin user's display preferences under the `jellychat` client. If a change does not stick, check that your user can reach `/DisplayPreferences/jellychat` and that the browser can store `localStorage` (the settings keep a local copy). The server owner may also have turned off **Let users change their look**, which locks theme, layout, message side and style.
+User settings are stored in your Jellyfin user's display preferences under the `jellychat` client. If a change does not stick, check that your user can reach `/DisplayPreferences/jellychat` and that the browser can store `localStorage` (the settings keep a local copy). The server owner may also have turned off **Let users change their look**, which locks theme, layout, message side, and style.
 
 ## Reverse proxy or base path
 
-JellyChat uses same-origin URLs. Behind a reverse proxy, keep the Jellyfin base path. Check these requests in the browser network tab:
+A reverse proxy is **not required**. If you choose to put Jellyfin behind one, keep the Jellyfin base path and check these requests in the browser network tab:
 
 - `/JellyChat/Assets/jellychat.js` and `/JellyChat/Assets/jellychat.css`
-- `/JellyChat/Sync`. This is a long poll that normally stays open for up to 25 seconds. If your proxy closes idle requests sooner than that, raise its read timeout above 30 seconds.
+- `/JellyChat/Sync` (a long poll that normally stays open for up to 25 seconds; raise proxy read timeouts above 30 seconds).
+- `/JellyChat/Calls` (when calls are enabled; short-lived poll up to 3 seconds during active calls).
 
 ## Sharing debug details
 
-For bug reports, include the output of `JellyChat.debug()` and the Jellyfin version. Do not share tokens, cookies or private server URLs.
+For bug reports, include the output of `JellyChat.debug()`, your Jellyfin version, browser/OS, and anonymized network topology (direct LAN vs. TURN). **Do not share tokens, cookies, TURN secrets, or private server URLs.**

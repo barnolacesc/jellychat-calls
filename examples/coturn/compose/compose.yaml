@@ -1,0 +1,64 @@
+# Generic Docker Compose reference template for Coturn (untested).
+#
+# Before running:
+# 1. Replace <pin-version>@sha256:<replace-with-verified-digest> with an immutable
+#    verified Coturn image digest.
+# 2. Generate ./secrets/turn-secret.txt (>= 32 chars, chmod 600) outside git:
+#      mkdir -p secrets && umask 077 && openssl rand -hex 32 > secrets/turn-secret.txt
+# 3. Enforce independent host firewall egress rules matching your true topology
+#    so the Coturn container cannot relay into private/LAN/metadata/Jellyfin networks.
+#
+# Note on Docker networking:
+# Bridge mode publishes a bounded UDP relay port range (49152-50151) to avoid
+# huge iptables/docker-proxy tables. On Linux, network_mode: host with host
+# firewalling is a common alternative if you need a larger relay port range.
+
+services:
+  coturn:
+    image: coturn/coturn:<pin-version>@sha256:<replace-with-verified-digest>
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=0700
+    secrets:
+      - source: turn_secret
+        target: turn_secret
+        mode: 0400
+    configs:
+      - source: turn_conf_template
+        target: /etc/coturn/turnserver.conf.template
+        mode: 0444
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      # Uncomment if TLS certs are mounted and turns: is enabled:
+      # - "5349:5349/tcp"
+      - "49152-50151:49152-50151/udp"
+    entrypoint:
+      - /bin/sh
+      - -eu
+      - -c
+      - |
+        umask 077
+        cp /etc/coturn/turnserver.conf.template /tmp/turnserver.conf
+        printf "\nstatic-auth-secret=%s\n" "$$(tr -d '\r\n' < /run/secrets/turn_secret)" >> /tmp/turnserver.conf
+        exec turnserver -n -c /tmp/turnserver.conf
+    networks:
+      - turn_public_only
+
+secrets:
+  turn_secret:
+    file: ./secrets/turn-secret.txt
+
+configs:
+  turn_conf_template:
+    file: ./turnserver.conf.template
+
+networks:
+  # Keep Coturn isolated from any internal Jellyfin/database Compose network.
+  turn_public_only:
+    driver: bridge

@@ -1,4 +1,4 @@
-<!-- The title becomes this PR's line in the release notes. Write it for people running JellyChat, for example: fix(header): match the Jellyfin header buttons -->
+<!-- The title becomes this PR's line in the release notes. Write it for people running JellyChat Calls, for example: fix(calls): recover audio sink after collapse -->
 
 ## 🐛 Problem
 
@@ -6,13 +6,13 @@
 
 ## 🚀 Change
 
-<!-- Explain how this change solves the problem. Call out changes to the server API, stored settings, or the Jellyfin version the plugin needs. -->
+<!-- Explain how this change solves the problem. Call out changes to the server API, stored settings, calling/TURN behavior, or the Jellyfin version the plugin needs. -->
 
 ## 🧪 Verification
 
-<!-- List the tests and manual checks you ran, with results, and the Jellyfin version you tested on. State which relevant checks you did not run and why. CI runs the web and .NET tests.
+<!-- List the tests and manual checks you ran, with results, the Jellyfin version, and the browsers/environments you tested on. State which relevant checks you did not run and why (for example Safari or multi-home WAN).
 
-For visible UI changes, include before and after images. Include a short video when movement or timing matters. -->
+For visible UI changes, include clean disposable before/after images (never private QA screenshots or real user data). -->
 
 ## 🧗 Follow-ups, limitations, and related issues
 

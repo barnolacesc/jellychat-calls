@@ -1,12 +1,12 @@
 name: Bug report
-description: Report a defect with enough detail to reproduce it.
+description: Report a defect in JellyChat Calls with enough detail to reproduce it.
 title: "[Bug]: "
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking a close look. Do not include passwords, API keys, or server addresses you want to keep private.
+        Thanks for reporting a bug. **Do not include passwords, tokens, TURN secrets, cookies, or private server domains/IPs.**
 
   - type: input
     id: summary
@@ -42,9 +42,9 @@ body:
       description: List the smallest set of steps needed to reproduce the problem.
       placeholder: |
         1. Join a SyncPlay group
-        2. Start a video
+        2. Start a video or open a call
         3. Open JellyChat
-        4. Scroll over the message list
+        4. Trigger the issue
     validations:
       required: true
 
@@ -55,12 +55,13 @@ body:
       description: Pick the closest area.
       options:
         - Chat panel or floating card
+        - Video calls or TURN
         - Header or player button
         - Reactions or emoji picker
         - My settings
         - Admin page
         - Room password or membership
-        - Install or update
+        - Install or upgrade
         - Other
         - Not sure
     validations:
@@ -69,13 +70,15 @@ body:
   - type: textarea
     id: environment
     attributes:
-      label: Versions and client
-      description: The JellyChat and Jellyfin versions are on Dashboard → Plugins and Dashboard → About.
+      label: Versions, client, and network setup
+      description: Plugin and Jellyfin versions are on Dashboard -> Plugins and Dashboard -> About. For call bugs, state whether HTTPS and TURN were enabled (no secret values or real domains).
       placeholder: |
-        JellyChat version:
+        JellyChat Calls version:
         Jellyfin server version:
-        Client (Jellyfin Web, Jellyfin Desktop, Android, iOS, other):
-        Browser and version, if Jellyfin Web:
+        Client (Jellyfin Web, Jellyfin Desktop, Jellium, mobile browser, other):
+        Browser, OS, and version:
+        HTTPS enabled? (yes/no):
+        TURN configured? (yes/no, no secrets or real domains):
         Custom CSS or other web plugins installed:
       render: markdown
     validations:
@@ -85,7 +88,7 @@ body:
     id: logs
     attributes:
       label: Screenshots or log output
-      description: Paste browser console errors or Jellyfin server log lines that mention JellyChat. Drag screenshots into the issue after the form opens.
+      description: Paste sanitized browser console errors, JellyChat.debug() output, or Jellyfin server log lines. Use clean test data only.
       render: shell
     validations:
       required: false
@@ -97,5 +100,5 @@ body:
       options:
         - label: I searched the existing issues first.
           required: true
-        - label: I removed passwords, tokens, and private server details from this report.
+        - label: I removed passwords, tokens, TURN secrets, and private server details from this report.
           required: true

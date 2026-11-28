@@ -2,18 +2,24 @@
 
 ## Supported versions
 
-Only the latest JellyChat release gets security fixes. JellyChat 2.0 and later need Jellyfin 12.
+Only the latest release of **JellyChat Calls** receives security fixes. JellyChat Calls targets Jellyfin `12.x` (`12.0.0.0` plugin ABI).
 
 ## Reporting a vulnerability
 
-If you find a security problem, please do not open a public issue for it.
+If you find a security problem, **do not open a public GitHub issue** or share exploit details publicly.
 
-[Report it privately](https://github.com/itsmeares/jellychat/security/advisories/new) through GitHub Security Advisories and include:
+> [!NOTE]
+> **GitHub Private Vulnerability Reporting is pending manual repository setup.**
+> Once Private Vulnerability Reporting (GitHub Security Advisories) is manually enabled on the repository, submit reports privately at `<PLACEHOLDER_SECURITY_ADVISORY_URL>` (for example `https://example.invalid/<owner>/<repo>/security/advisories/new` after replacing with the published repository URL). Until that setup is complete, do not post sensitive findings in public issues or discussions.
 
-- the affected route, setting, or part of the chat
-- reproduction steps
-- what an attacker could do, for example read another room's messages or act as another user
+When reporting privately, include:
+
+- the affected route, setting, or component (for example `/JellyChat/Calls`, `/JellyChat/Room`, `/JellyChat/Events`, or TURN credential issuance)
+- minimal reproduction steps using test accounts and non-production data
+- expected impact (for example cross-room signaling/message exposure, session impersonation, or TURN secret/relay abuse)
 - any suggested mitigation
+
+Do not include real server domains, personal emails, tokens, passwords, cookies, or TURN static secrets in reports.
 
 ## Response goals
 
@@ -21,5 +27,3 @@ If you find a security problem, please do not open a public issue for it.
 - validate the report
 - prepare a fix and release plan
 - disclose publicly after a fix is available when appropriate
-
-I would rather get a quiet report early than have someone try to be polite and wait.

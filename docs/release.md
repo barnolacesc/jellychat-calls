@@ -1,19 +1,22 @@
 # Release
 
-JellyChat release assets are built, tested, packaged, and published by GitHub Actions. The operator does not build or upload the ZIP locally.
+JellyChat Calls release assets can be built, tested, packaged, and published by GitHub Actions (`.github/workflows/release.yaml`). The operator does not build or upload the ZIP locally.
+
+> [!NOTE]
+> **Repository setup:** If you maintain a fork/derivative repository, configure repository rulesets, `manifest.json` image/source URLs, and GitHub Private Vulnerability Reporting manually before running public releases.
 
 ## Version Formats
 
-- **Release version**: `MAJOR.MINOR.PATCH`, for example `2.1.2`. Used by the Git tag, GitHub Release, ZIP name, and frontend package metadata.
-- **Plugin version**: `MAJOR.MINOR.PATCH.0`, for example `2.1.2.0`. Used by the assembly, `build.yaml`, and `manifest.json`.
+- **Release version**: `MAJOR.MINOR.PATCH`, for example `3.0.0`. Used by the Git tag, GitHub Release, ZIP name, and frontend package metadata.
+- **Plugin version**: `MAJOR.MINOR.PATCH.0`, for example `3.0.0.0`. Used by the assembly, `build.yaml`, and `manifest.json`.
 
 ## 1. Run the Release Workflow
 
 From GitHub:
 
-1. Open **Actions** → **🚀 Release** → **Run workflow**.
+1. Open **Actions** -> **🚀 Release** -> **Run workflow**.
 2. Select `main`.
-3. Enter the three-part `version` without `v`, such as `2.1.2`.
+3. Enter the three-part `version` without `v`, such as `3.0.0`.
 4. Enter a concise user-facing `changelog`. It is the one paragraph the Jellyfin catalog shows, and the summary at the top of the GitHub Release notes.
 5. Enable `prerelease` only when required.
 6. Run the workflow.
@@ -36,7 +39,7 @@ Only one release workflow can run at a time.
 
 ## Release Notes
 
-The workflow writes the notes from the pull requests merged into `main` since the previous release. A stable release compares with the previous stable release, and a prerelease compares with the release just before it. The changelog input comes first, then one line per pull request, so write PR titles for people running JellyChat.
+The workflow writes the notes from the pull requests merged into `main` since the previous release. A stable release compares with the previous stable release, and a prerelease compares with the release just before it. The changelog input comes first, then one line per pull request, so write PR titles for people running JellyChat Calls.
 
 | PR | Section |
 | --- | --- |
@@ -48,7 +51,7 @@ The workflow writes the notes from the pull requests merged into `main` since th
 | Opened by Renovate or Dependabot | 📦 Dependencies, folded |
 | `chore`, `ci`, `build`, `test`, `refactor`, no type, or the areas `ci`, `deps`, `release` and `tooling` | 🧹 Maintenance, folded |
 
-Lines are sorted by area and end with the PR number and its author. Performance and Bug fixes fold when they have more than 15 lines. `release:` metadata PRs are left out. The notes end with ❤️ Contributors and a Full changelog link. After publication, you can edit the notes to add screenshots or upgrade steps.
+Lines are sorted by area and end with the PR number and its author. Performance and Bug fixes fold when they have more than 15 lines. `release:` metadata PRs are left out. The notes end with ❤️ Contributors and a Full changelog link. After publication, you can edit the notes to add screenshots (from verified clean disposable runs only) or upgrade steps.
 
 ## 2. Merge the Release Metadata PR
 
@@ -63,18 +66,15 @@ Lines are sorted by area and end with the PR number and its author. Performance 
 
 - Failures before draft creation leave no tag or release.
 - Failures after draft creation leave a non-public draft. A draft has no tag until it is published. Inspect the failed step, delete the draft from the GitHub Releases UI, then rerun the workflow.
-- Published `v*` tags are protected by a ruleset and cannot be moved or deleted.
+- Published `v*` tags are protected if a tag ruleset is configured.
 - Existing public releases and tags are never overwritten; use a new patch version instead.
 
 ## Local Validation
 
-Local validation is optional because the release workflow repeats it on a clean runner:
+Local validation runs the same checks before opening a PR or running a release:
 
 ```bash
-cd web-src
-npm ci
-npm run build
-cd ..
+cd web-src && npm ci && npm test && npm run build && cd ..
 node --test scripts/release-notes.test.mjs
 dotnet test Jellyfin.Plugin.JellyChat.sln -c Release
 git diff --check

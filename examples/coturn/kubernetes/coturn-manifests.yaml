@@ -1,0 +1,185 @@
+# Generic Kubernetes Coturn manifests (untested reference template).
+#
+# Prerequisites (do NOT hardcode secrets in YAML):
+# 1. Replace <TURN_NAMESPACE> and the immutable image placeholder:
+#      coturn/coturn:<pin-version>@sha256:<replace-with-verified-digest>
+# 2. Generate a >= 32-char secret and create the Secret out-of-band:
+#      umask 077 && openssl rand -hex 32 > turn-secret.txt
+#      kubectl -n <TURN_NAMESPACE> create secret generic coturn-turn-secret \
+#        --from-file=turn-secret=turn-secret.txt
+# 3. Verify your CNI enforces NetworkPolicy and adapt port/LoadBalancer/SNAT
+#    settings to your cluster's true topology.
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coturn-config
+  namespace: <TURN_NAMESPACE>
+data:
+  turnserver.conf.template: |
+    listening-port=3478
+    tls-listening-port=5349
+    min-port=49152
+    max-port=50151
+    # external-ip=<PUBLIC_IPV4>/<LOCAL_IPV4>
+    realm=turn.example.com
+    use-auth-secret
+    stale-nonce=600
+    user-quota=12
+    total-quota=1200
+    fingerprint
+    no-cli
+    no-multicast-peers
+    no-loopback-peers
+    denied-peer-ip=0.0.0.0-0.255.255.255
+    denied-peer-ip=10.0.0.0-10.255.255.255
+    denied-peer-ip=100.64.0.0-100.127.255.255
+    denied-peer-ip=127.0.0.0-127.255.255.255
+    denied-peer-ip=169.254.0.0-169.254.255.255
+    denied-peer-ip=172.16.0.0-172.31.255.255
+    denied-peer-ip=192.0.0.0-192.0.0.255
+    denied-peer-ip=192.0.2.0-192.0.2.255
+    denied-peer-ip=192.168.0.0-192.168.255.255
+    denied-peer-ip=198.18.0.0-198.19.255.255
+    denied-peer-ip=198.51.100.0-198.51.100.255
+    denied-peer-ip=203.0.113.0-203.0.113.255
+    denied-peer-ip=224.0.0.0-255.255.255.255
+    denied-peer-ip=::1-::1
+    denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+    denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+    denied-peer-ip=ff00::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coturn
+  namespace: <TURN_NAMESPACE>
+  labels:
+    app.kubernetes.io/name: coturn
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: coturn
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: coturn
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: coturn
+          image: coturn/coturn:<pin-version>@sha256:<replace-with-verified-digest>
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -eu
+            - -c
+            - |
+              umask 077
+              cp /etc/coturn/template/turnserver.conf.template /run/coturn/turnserver.conf
+              printf "\nstatic-auth-secret=%s\n" "$(tr -d '\r\n' < /etc/coturn/secret/turn-secret)" >> /run/coturn/turnserver.conf
+              exec turnserver -n -c /run/coturn/turnserver.conf
+          ports:
+            - name: turn-udp
+              containerPort: 3478
+              protocol: UDP
+            - name: turn-tcp
+              containerPort: 3478
+              protocol: TCP
+            # Uncomment if mounting TLS certs for turns:
+            # - name: turns-tcp
+            #   containerPort: 5349
+            #   protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config-template
+              mountPath: /etc/coturn/template
+              readOnly: true
+            - name: turn-secret
+              mountPath: /etc/coturn/secret
+              readOnly: true
+            - name: runtime-config
+              mountPath: /run/coturn
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      volumes:
+        - name: config-template
+          configMap:
+            name: coturn-config
+        - name: turn-secret
+          secret:
+            secretName: coturn-turn-secret
+            defaultMode: 0400
+        - name: runtime-config
+          emptyDir:
+            medium: Memory
+            sizeLimit: 4Mi
+---
+# Independent Kubernetes NetworkPolicy egress restriction template.
+# Adapt except/CIDRs to include your cluster's pod/service/node CIDRs so Coturn
+# cannot relay packets to cluster-internal workloads or cloud metadata endpoints.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: coturn-egress-isolation
+  namespace: <TURN_NAMESPACE>
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: coturn
+  policyTypes:
+    - Egress
+  egress:
+    # Allow DNS resolution to cluster DNS (adjust namespace/pod labels if needed)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Allow relayed media only to public IPv4 space (block private/CGNAT/link-local).
+    # Add cluster pod/service/node CIDRs to `except` if they fall outside RFC1918.
+    # If your cluster is dual-stack/IPv6-enabled, add an equivalent IPv6 ipBlock
+    # (`::/0` except `::1/128`, `fc00::/7`, `fe80::/10`, `ff00::/8`, and cluster IPv6 CIDRs).
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 224.0.0.0/4
+      ports:
+        - protocol: UDP
+          port: 1024
+          endPort: 65535
+        - protocol: TCP
+          port: 1024
+          endPort: 65535
+# Note on publishing Coturn in Kubernetes:
+# Standard Services do not gracefully publish large ephemeral UDP ranges (49152-50151).
+# Depending on your cluster topology, operators typically either run a dedicated
+# LoadBalancer/NodePort for 3478/5349 + a narrow UDP relay range, or schedule Coturn
+# on dedicated edge nodes with hostNetwork: true and independent host firewall rules.

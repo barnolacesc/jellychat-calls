@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Contribution guide
-    url: https://github.com/itsmeares/jellychat/blob/main/.github/CONTRIBUTING.md
-    about: Read how to set up, test, and open a pull request.
-  - name: Report a security problem
-    url: https://github.com/itsmeares/jellychat/security/advisories/new
-    about: Report security problems privately instead of in a public issue.
+  - name: Contribution guide (placeholder link)
+    url: https://example.invalid/jellychat-calls/contributing-placeholder
+    about: See .github/CONTRIBUTING.md in this repository for setup, testing, and PR guidelines. Update this URL once the public repository URL is finalized.
+  - name: Security reporting (private advisory pending manual setup)
+    url: https://example.invalid/jellychat-calls/security-advisory-pending-manual-setup
+    about: GitHub Private Vulnerability Reporting is pending manual setup. See .github/SECURITY.md and never post vulnerabilities in public issues.

@@ -1,19 +1,19 @@
 name: Feature request
-description: Propose a change with the problem and expected payoff spelled out.
+description: Propose a change for JellyChat Calls with the problem and expected payoff spelled out.
 title: "[Feature]: "
 labels: [enhancement]
 body:
   - type: markdown
     attributes:
       value: |
-        Ground this in a real watch-party need. For a security problem, use the private security report instead.
+        Ground this in a real watch-party need. For a security problem, follow .github/SECURITY.md instead of opening a public issue.
 
   - type: textarea
     id: problem
     attributes:
       label: Problem
       description: What is missing, confusing, or hard to do right now?
-      placeholder: When someone joins late, they cannot tell what was said before they joined.
+      placeholder: Describe the watch-party or calling friction.
     validations:
       required: true
 
@@ -22,7 +22,7 @@ body:
     attributes:
       label: Proposed change
       description: Describe the change you want at a high level.
-      placeholder: Show the last few messages to people who join the room.
+      placeholder: Describe the behavior and scope cleanly.
     validations:
       required: true
 

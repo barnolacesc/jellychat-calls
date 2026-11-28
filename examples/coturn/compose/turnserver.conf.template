@@ -1,0 +1,47 @@
+# Generic Coturn template for Docker Compose (reference only, untested).
+# static-auth-secret is appended at container start from /run/secrets/turn_secret.
+
+listening-port=3478
+tls-listening-port=5349
+min-port=49152
+max-port=50151
+
+# Set to your host/NAT mapping when behind NAT:
+# external-ip=<PUBLIC_IPV4>/<LOCAL_IPV4>
+
+realm=turn.example.com
+use-auth-secret
+
+stale-nonce=600
+user-quota=12
+total-quota=1200
+
+# Optional TLS for turns: (mount certs read-only if enabled):
+# cert=/etc/coturn/certs/fullchain.pem
+# pkey=/etc/coturn/certs/privkey.pem
+# no-tlsv1
+# no-tlsv1_1
+
+fingerprint
+no-cli
+no-multicast-peers
+no-loopback-peers
+
+# Defense-in-depth peer IP deny list (pair with independent host firewall egress rules)
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.0.0.0-192.0.0.255
+denied-peer-ip=192.0.2.0-192.0.2.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=198.18.0.0-198.19.255.255
+denied-peer-ip=198.51.100.0-198.51.100.255
+denied-peer-ip=203.0.113.0-203.0.113.255
+denied-peer-ip=224.0.0.0-255.255.255.255
+denied-peer-ip=::1-::1
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=ff00::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff

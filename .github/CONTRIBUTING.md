@@ -1,6 +1,6 @@
 # Contributing
 
-JellyChat is maintained by one person. Contributions are welcome, but opening a pull request does not create an obligation to merge it.
+Contributions to **JellyChat Calls** are welcome. Opening a pull request does not create an obligation to merge it.
 
 ## Read this first
 
@@ -10,35 +10,35 @@ JellyChat is maintained by one person. Contributions are welcome, but opening a 
 
 ## What fits
 
-- focused bug, reliability, or security fixes
-- changes that make JellyChat feel more like part of Jellyfin
-- support for more Jellyfin clients and screen sizes
-- tests for a real regression
+- focused bug, reliability, accessibility, or security fixes
+- improvements to SyncPlay chat or opt-in two-person WebRTC calling over JellyChat's plugin-owned signaling
+- support for more Jellyfin Web browsers and screen sizes
+- tests for real regressions
 
 ## What probably does not fit
 
 Please discuss these before opening a pull request:
 
-- features that need an extra server, port, or database
-- storing chat history on disk
+- features that require an extra signaling/chat server, port, or database inside Jellyfin (Coturn TURN remains strictly optional and external)
+- storing chat history, room passwords, or call signaling on disk
 - broad rewrites or drive-by refactors
 - a large bundle of changes that is difficult to review
 
 ## Opening a pull request
 
-The PR title becomes its line in the release notes, so write it for people running JellyChat. Start it with `feat`, `fix`, `perf`, `docs`, or `chore`, and an optional area, for example `fix(header): match the Jellyfin header buttons`. [`docs/release.md`](../docs/release.md#release-notes) lists how titles are grouped.
+The PR title becomes its line in the release notes, so write it for people running JellyChat Calls. Start it with `feat`, `fix`, `perf`, `docs`, or `chore`, and an optional area, for example `fix(calls): handle ICE restart on reconnect`. [`docs/release.md`](../docs/release.md#release-notes) lists how titles are grouped.
 
-Explain what changed and why. Name the Jellyfin version and clients you tested on. For UI changes, include before and after screenshots. For motion or timing changes, include a short video.
+Explain what changed and why. Name the Jellyfin version and browsers/clients you tested on (and note what was not tested, such as Safari or multi-home WAN setups if applicable). For UI changes, include screenshots from a clean disposable test run only—never include private server details or private QA screenshots.
 
 ## AI-assisted contributions
 
-AI tools are allowed here. They do not change the contribution standard: understand the important parts of your change, check the behavior, and be able to explain it when someone asks.
+AI tools are allowed here. They do not change the contribution standard: understand the important parts of your change, verify the behavior, and be able to explain it when someone asks.
 
-Do not have an agent open a pull request, write public replies, or answer maintainer questions without checking the content yourself. Pull requests that look like unreviewed generated output may be closed without review.
+Do not have an agent open a pull request, write public replies, or answer maintainer questions without checking the content yourself.
 
 ## Development setup
 
-[`docs/development.md`](../docs/development.md) covers the layout, builds, and deploying to a test Jellyfin. Before opening a pull request, run:
+[`docs/development.md`](../docs/development.md) covers the layout, builds, and deploying to a throwaway test Jellyfin. Before opening a pull request, run:
 
 ```bash
 cd web-src
@@ -50,9 +50,9 @@ node --test scripts/release-notes.test.mjs
 dotnet test Jellyfin.Plugin.JellyChat.sln -c Release
 ```
 
-Commit the rebuilt `Jellyfin.Plugin.JellyChat/Web/jellychat.js` and `jellychat.css`. CI fails when they do not match the source.
+Commit the rebuilt `Jellyfin.Plugin.JellyChat/Web/jellychat.js` and `jellychat.css` whenever `web-src/` changes. CI fails when they do not match the source.
 
-Test against a throwaway Jellyfin with test users and media, not a server people use.
+Test against a throwaway Jellyfin with test users and test media, never a server people use.
 
 ## Issues and security
 

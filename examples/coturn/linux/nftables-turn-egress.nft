@@ -1,0 +1,42 @@
+#!/usr/sbin/nft -f
+# Generic independent egress restriction template for a Linux host running Coturn
+# (reference only, untested). Adjust <WAN_IFACE> and UID/GID to match your host's
+# true network topology and local Jellyfin/LAN subnets.
+
+table inet jellychat_turn_egress {
+    set blocked_v4 {
+        type ipv4_addr
+        flags interval
+        elements = {
+            0.0.0.0/8,
+            10.0.0.0/8,
+            100.64.0.0/10,
+            127.0.0.0/8,
+            169.254.0.0/16,
+            172.16.0.0/12,
+            192.168.0.0/16,
+            224.0.0.0/4,
+            240.0.0.0/4
+        }
+    }
+
+    set blocked_v6 {
+        type ipv6_addr
+        flags interval
+        elements = {
+            ::1/128,
+            fc00::/7,
+            fe80::/10,
+            ff00::/8
+        }
+    }
+
+    chain output {
+        type filter hook output priority 0; policy accept;
+
+        # Restrict outbound connections initiated by the turnserver user
+        meta skuid "turnserver" oifname "lo" drop
+        meta skuid "turnserver" ip daddr @blocked_v4 drop
+        meta skuid "turnserver" ip6 daddr @blocked_v6 drop
+    }
+}
