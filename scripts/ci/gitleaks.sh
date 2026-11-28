@@ -16,7 +16,7 @@ if [[ "${1:-}" == "--staged" ]]; then
 fi
 
 GITLEAKS_BIN="${GITLEAKS_BIN:-gitleaks}"
-COMMON_ARGS=(--verbose --redact --exit-code 1)
+COMMON_ARGS=(--verbose --redact=100 --exit-code 1)
 if [[ -f "$REPO_ROOT/.gitleaks.toml" ]]; then
   COMMON_ARGS+=(--config .gitleaks.toml)
 fi

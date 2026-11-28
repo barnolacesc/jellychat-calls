@@ -108,7 +108,7 @@ CodeRabbit is configured in [`.coderabbit.yaml`](../.coderabbit.yaml) and runs a
 
 All CI logic lives in [`scripts/ci/`](../scripts/ci/) so every check can be run deterministically locally and in Actions:
 
-- **Full-checkout all-refs Gitleaks (`scripts/ci/gitleaks.sh`):** Mandatory CI job with `fetch-depth: 0` running `gitleaks git --log-opts="--all"`. Optional local pre-commit is provided in [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) (`pip install pre-commit && pre-commit install`), or developers can run `bash ./scripts/ci/gitleaks.sh --staged`.
+- **Full-checkout all-refs Gitleaks (`scripts/ci/gitleaks.sh`):** Mandatory CI job with `fetch-depth: 0` running `gitleaks git --log-opts="--all" --redact=100`. [`.gitleaks.toml`](../.gitleaks.toml) avoids path-wide or revision-wide blanket exclusions and uses only narrow `[[allowlists]]` (`condition = "AND"`) matching both exact test path and exact synthetic test-fixture pattern. Optional local pre-commit is provided in [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) (`pip install pre-commit && pre-commit install`), or developers can run `bash ./scripts/ci/gitleaks.sh --staged`.
 - **Frontend lint, format, typecheck, test, build (`scripts/ci/frontend.sh`):**
   - Runs `npx tsc -b --pretty false` and `npx tsc --noEmit --pretty false` from `web-src/`.
   - Runs `scripts/ci/frontend-lint.mjs`, a deterministic TypeScript compiler-API AST + `.editorconfig` format gate using the already-installed `typescript` package (forbids `eval`, `new Function`, `document.write`, `dangerouslySetInnerHTML`, `innerHTML`/`outerHTML` assignment, `debugger`, `with`, CRLF, tabs, trailing whitespace, missing EOF newline, and conflict markers).

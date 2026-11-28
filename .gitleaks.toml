@@ -3,10 +3,19 @@ title = "JellyChat Gitleaks configuration"
 [extend]
 useDefault = true
 
-[allowlist]
-description = "Ignore build output folders that are gitignored anyway"
+# Narrow aggregate allowlist (condition = "AND"):
+# Suppresses only the historical test-only synthetic ValidSecret constant in
+# Jellyfin.Plugin.JellyChat.Tests/JellyChatCallOptionsTests.cs (captured by generic-api-key
+# across prior commits before the test switched to runtime-generated fixture strings).
+# No path-wide or revision-wide blanket exclusions are permitted so all-ref scanning
+# remains active for any real secret in any file or commit.
+[[allowlists]]
+description = "Synthetic test-only ValidSecret constant in JellyChatCallOptionsTests.cs (historical commits; never an operational secret)"
+condition = "AND"
+regexTarget = "secret"
 paths = [
-  '''^web-src/node_modules/''',
-  '''^artifacts/''',
-  '''^out/''',
+  '''^Jellyfin\.Plugin\.JellyChat\.Tests/JellyChatCallOptionsTests\.cs$''',
+]
+regexes = [
+  '''^0123456789abcdef0123456789abcdef$''',
 ]
