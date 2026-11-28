@@ -1,0 +1,80 @@
+# Optional standalone CodeQL v4 workflow template for forks that replace the
+# jellyfin/jellyfin-meta-plugins reusable workflow in .github/workflows/codeql.yaml.
+#
+# Before copying into .github/workflows/codeql.yaml:
+# 1. Verify the exact commit SHA for github/codeql-action v4.x locally:
+#      git ls-remote --tags https://github.com/github/codeql-action.git 'refs/tags/v4*'
+#    (Look up the commit SHA of the annotated tag via `gh api` or `git ls-remote`.)
+# 2. Replace <VERIFY_CODEQL_ACTION_V4_COMMIT_SHA> with the verified 40-char SHA.
+# 3. Ensure Code Scanning is available for your repository visibility/plan
+#    (free on public repositories; requires GitHub Code Security / GHAS on private).
+
+name: 'CodeQL (Standalone)'
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '24 2 * * 4'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: csharp
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js (for frontend build parity)
+        if: matrix.language == 'csharp'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web-src/package-lock.json
+
+      - name: Setup .NET
+        if: matrix.language == 'csharp'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@<VERIFY_CODEQL_ACTION_V4_COMMIT_SHA> # v4.x
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build .NET solution for CodeQL
+        if: matrix.language == 'csharp'
+        run: dotnet build Jellyfin.Plugin.JellyChat.sln -c Release -p:SkipWebBuild=true
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@<VERIFY_CODEQL_ACTION_V4_COMMIT_SHA> # v4.x
+        with:
+          category: "/language:${{ matrix.language }}"

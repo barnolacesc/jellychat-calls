@@ -31,38 +31,42 @@ reviews:
   path_instructions:
     - path: "Jellyfin.Plugin.JellyChat/Api/**"
       instructions: |
-        Review strictly for authentication, authorization, and scope:
-        - Every endpoint must enforce Jellyfin authentication and never trust client-supplied user IDs, usernames, or SyncPlay group IDs over server-authoritative session/SyncPlay state.
-        - Room password verification must use constant-time checks, scope unlocks strictly to the individual Jellyfin session, and never leak password hashes, salts, or secrets in responses, debug payloads, or logs.
+        Review strictly for authentication, authorization, signaling scope/revocation, TURN brief leases, and scope:
+        - Every endpoint must enforce Jellyfin authentication and never trust client-supplied user IDs, usernames, peer IDs, or SyncPlay group IDs over server-authoritative session and SyncPlay state.
+        - Room password verification must use constant-time checks, scope unlocks strictly to the individual Jellyfin session, and never leak password hashes, salts, TURN shared secrets, or tokens in responses, debug payloads, or logs.
         - Only the authoritative room owner (creator or earliest remaining participant after handoff) may set, update, or remove a room password.
-        - Enforce bounded message/reaction/query payloads and reject disk persistence or extra network services/ports (AGENTS.md invariants).
+        - Signaling and call/TURN endpoints must verify active SyncPlay membership and unlocked room state on every request, enforce immediate lease/signaling revocation on leave, lock, or ownership change, and issue only brief time-bounded TURN leases without persisting secrets to disk.
+        - Enforce bounded message/reaction/signaling/query payloads and reject disk persistence or extra external servers/ports (AGENTS.md invariants).
 
     - path: "Jellyfin.Plugin.JellyChat/Infrastructure/**"
       instructions: |
-        Review strictly for concurrency races, resource cleanup, security, and memory bounds:
-        - Audit locks, ConcurrentDictionary operations, SemaphoreSlim usage, and /JellyChat/Sync long-poll cancellation/wakeup paths for deadlocks, TOCTOU races, and lost signals.
-        - Verify room state, password state, and session grants are completely destroyed when the final SyncPlay participant leaves or sessions disconnect, and verify owner handoff atomicity.
+        Review strictly for concurrency races, signaling/TURN lease lifecycle, cleanup, security, and memory bounds:
+        - Audit locks, ConcurrentDictionary operations, SemaphoreSlim usage, atomic room/owner handoff, and /JellyChat/Sync long-poll cancellation/wakeup paths for deadlocks, TOCTOU races, and lost signals.
+        - Verify room state, password grants, signaling subscriptions, and TURN lease state are completely cleaned up and revoked when the final SyncPlay participant leaves, a participant switches groups, or a session expires.
+        - Confirm TURN credential minting uses brief bounded TTLs, never logs secrets, and falls back/fails closed cleanly without dangling retries.
         - Confirm the per-room 200-event memory cap is preserved with zero disk persistence.
         - Check Jellyfin Web injection middleware for XSS/CSP safety, reverse-proxy base-path handling, and same-origin asset headers.
 
     - path: "Jellyfin.Plugin.JellyChat/Configuration/**"
       instructions: |
-        Review for admin-only authorization and XSS/injection safety:
+        Review for admin-only authorization, TURN/signaling config safety, and XSS/injection protection:
         - Configuration endpoints and admin UI changes must remain restricted to Jellyfin administrators.
+        - Ensure any TURN shared secret or sensitive plugin config is write-only/masked where appropriate and never exposed to non-admin clients.
         - Validate theme/Custom CSS inputs so no script injection or unsafe HTML rendering is introduced.
 
     - path: "Jellyfin.Plugin.JellyChat.Tests/**"
       instructions: |
-        Verify test coverage for authorization boundaries, concurrency races, and cleanup:
-        - Check that changes to auth, room locking, ownership handoff, or event storage include regression tests covering unauthorized callers, per-session unlock isolation, concurrent mutations, the 200-event cap, and full room cleanup when empty.
+        Verify test coverage for authorization, signaling scope/revocation, concurrency races, and cleanup:
+        - Check that changes to auth, room locking, ownership handoff, signaling, TURN leases, or event storage include regression tests covering unauthorized callers, cross-session isolation, immediate revocation on leave/lock, concurrent mutations, bounded retries, the 200-event cap, and full room cleanup when empty.
 
     - path: "web-src/**"
       instructions: |
-        Review for XSS safety, DOM/event cleanup, Jellyfin Web quirks, and product scope:
-        - Reject unsafe HTML injection (`dangerouslySetInnerHTML`, unsanitized URLs); keep text/emoji rendering escaped.
+        Review for XSS safety, signaling scope/revocation, explicit retry & media cleanup, Jellyfin Web quirks, and scope:
+        - Reject unsafe HTML injection (`dangerouslySetInnerHTML`, `innerHTML`, `eval`, `new Function`, unsanitized URLs); keep text/emoji rendering escaped.
+        - Verify signaling/long-poll/ICE retries use explicit bounded backoff with jitter, max attempts, and AbortController cancellation so retries never spin indefinitely after revocation, leave, or 401/403.
+        - Verify explicit media and resource cleanup on hangup, peer departure, room leave, unmount, or session change: stop all `MediaStreamTrack`s, close `RTCPeerConnection` and data channels, clear `srcObject = null`, clear timers/intervals, and disconnect `MutationObserver`s.
         - Confirm wheel events and keyboard shortcuts are stopped inside JellyChat roots/inputs so Jellyfin player volume/hotkeys are never hijacked.
-        - Verify MutationObservers, timers, long-poll AbortControllers, and event listeners are cleaned up on unmount or route changes.
-        - Keep scope aligned with PRODUCT.md and AGENTS.md: no extra services, no chat history stored on disk or localStorage.
+        - Keep scope aligned with PRODUCT.md and AGENTS.md: no extra services, no chat history or TURN secrets stored on disk or localStorage.
 
     - path: "Jellyfin.Plugin.JellyChat/Web/**"
       instructions: |
@@ -81,14 +85,20 @@ reviews:
       instructions: |
         Review shell and Node scripts for safety, portability, and non-production scope:
         - Require `set -euo pipefail` in bash scripts, proper variable quoting, and safe handling of untrusted inputs.
-        - Ensure container image references used in strict CI checks require immutable `@sha256:` digests.
+        - Ensure container image references used in strict CI checks require immutable `@sha256:` digests and Trivy image issues follow explicit reporting policy rather than silent suppression.
         - Reject any commands targeting production servers, k3s clusters, or unapproved external uploads.
+
+    - path: "infra/dev/**"
+      instructions: |
+        Review disposable dev/smoke/Playwright infrastructure for isolation and cleanup:
+        - Confirm containers/volumes/networks are strictly disposable and local-only (never touching production or k3s).
+        - Verify teardown cleanup traps run even on test failure and disabled/enabled Playwright modes test real authorization and UI states without hardcoded production secrets.
 
     - path: "openspec/**"
       instructions: |
         Review OpenSpec proposals, specs, and task lists against JellyChat invariants and governance:
-        - Confirm proposals preserve AGENTS.md and PRODUCT.md boundaries (no extra server/port/database, no chat history on disk, SyncPlay group as room authority, Jellyfin 12 ABI compatibility).
-        - Require explicit security/authorization impact notes, cleanup/race considerations, verification commands, and rollback/scope bounds before implementation.
+        - Confirm proposals preserve AGENTS.md and PRODUCT.md boundaries (no extra server/port/database, no chat history or TURN credentials persisted on disk, SyncPlay group as room authority, Jellyfin 12 ABI compatibility).
+        - Require explicit sections covering signaling scope/revocation, TURN brief lease TTLs, explicit retry bounds and media cleanup, concurrency safety, verification commands, and rollback/scope bounds.
 
     - path: "build.yaml"
       instructions: |

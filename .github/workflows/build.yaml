@@ -9,7 +9,7 @@ on:
       - main
   workflow_dispatch:
 
-# Deny all GITHUB_TOKEN scopes by default; each job grants only what it needs.
+# Deny all GITHUB_TOKEN scopes by default; every job stays read-only and forks run without secrets.
 permissions: {}
 
 concurrency:
@@ -17,8 +17,40 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  gitleaks:
+    name: Secrets (Gitleaks full checkout & all refs)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout full repository history and refs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run mandatory Gitleaks all-ref scan
+        env:
+          # Official ghcr.io/gitleaks/gitleaks:v8.24.2 linux/amd64 digest
+          GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks@sha256:58c180146f495109b851e82278c9cf43d1055b622287a4b6a464087f0c0dbf43
+        run: bash ./scripts/ci/gitleaks.sh
+
+  openspec:
+    name: OpenSpec validation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run OpenSpec checks
+        run: bash ./scripts/ci/openspec.sh
+
   frontend:
-    name: Frontend (typecheck, unit tests, build)
+    name: Frontend (lint, format, tsc, unit tests, build)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -80,11 +112,48 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Run package vulnerability audits
+      - name: Run npm & NuGet vulnerability audits
         run: bash ./scripts/ci/audit.sh
 
-  integration-lab:
-    name: Integration & Playwright (throwaway lab)
+  sbom-license-trivy:
+    name: SBOM (SPDX & CycloneDX), license gate, Trivy scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install verified Trivy CLI (v0.76.2)
+        run: |
+          set -euo pipefail
+          TRIVY_VERSION="0.76.2"
+          CHECKSUMS_SHA256="802e4ac1418ed967cd3c4b901f4f71ca00b7363ede67778665a22d9f13f58c83"
+          TMP_DIR="$(mktemp -d)"
+          curl -fsSL -o "${TMP_DIR}/trivy_${TRIVY_VERSION}_checksums.txt" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt"
+          printf '%s  %s\n' "${CHECKSUMS_SHA256}" "${TMP_DIR}/trivy_${TRIVY_VERSION}_checksums.txt" | sha256sum -c -
+          curl -fsSL -o "${TMP_DIR}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          (cd "${TMP_DIR}" && sha256sum -c --ignore-missing "trivy_${TRIVY_VERSION}_checksums.txt")
+          mkdir -p "${HOME}/.local/bin"
+          tar -xzf "${TMP_DIR}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -C "${HOME}/.local/bin" trivy
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+          rm -rf "${TMP_DIR}"
+
+      - name: Generate SPDX & CycloneDX SBOMs and run license gate
+        run: bash ./scripts/ci/sbom-license.sh
+
+      - name: Run Trivy repo and optional pinned image report scans
+        env:
+          # Optional whitespace-separated digest-pinned images (@sha256:...) configured via repository variable.
+          TRIVY_EXAMPLE_IMAGES: ${{ vars.TRIVY_PINNED_IMAGES }}
+        run: bash ./scripts/ci/trivy.sh
+
+  infra-dev-smoke:
+    name: Infra/Dev disposable smoke & security
     needs:
       - frontend
       - dotnet
@@ -97,9 +166,31 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run throwaway lab integration and Playwright checks
+      - name: Run disposable infra/dev smoke and security checks
         env:
-          # Remains non-fatal until lab consolidation worker provides scripts/lab/ci-integration.sh
-          # or repository variables set REQUIRE_LAB_INTEGRATION=1.
-          ALLOW_UNCONFIGURED_LAB: ${{ vars.REQUIRE_LAB_INTEGRATION == 'true' && '0' || '1' }}
-        run: bash ./scripts/ci/integration.sh
+          ALLOW_UNCONFIGURED_INFRA_DEV: ${{ vars.REQUIRE_INFRA_DEV == 'true' && '0' || '1' }}
+        run: bash ./scripts/ci/infra-dev.sh smoke-security
+
+  playwright:
+    name: Infra/Dev Playwright (${{ matrix.mode }})
+    needs:
+      - infra-dev-smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        mode:
+          - disabled
+          - enabled
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Playwright suite (${{ matrix.mode }})
+        env:
+          ALLOW_UNCONFIGURED_INFRA_DEV: ${{ vars.REQUIRE_INFRA_DEV == 'true' && '0' || '1' }}
+        run: bash ./scripts/ci/infra-dev.sh playwright "${{ matrix.mode }}"

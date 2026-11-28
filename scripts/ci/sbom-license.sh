@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SBOM generation (CycloneDX) and license gate checks, with provenance handoff to packaging.
+# SPDX and CycloneDX SBOM generation plus license gate checks (provenance belongs to release.yaml).
 
 set -euo pipefail
 
@@ -35,8 +35,15 @@ run_trivy fs \
   --skip-dirs "$TRIVY_SKIP_DIRS" \
   "$REPO_ROOT"
 
+ci_log "Generating SPDX SBOM at $OUT_DIR/jellychat.spdx.json..."
+run_trivy fs \
+  --format spdx-json \
+  --output "$OUT_DIR/jellychat.spdx.json" \
+  --skip-dirs "$TRIVY_SKIP_DIRS" \
+  "$REPO_ROOT"
+
 # License gate: JellyChat is GPL-3.0 (LICENSE). Fail on proprietary/restricted or unknown-forbidden
-# license classifications reported by Trivy; adjust TRIVY_LICENSE_SEVERITY if policy changes.
+# license classifications reported by Trivy; never silently ignore restricted licenses.
 LICENSE_SEVERITY="${TRIVY_LICENSE_SEVERITY:-HIGH,CRITICAL}"
 ci_log "Running license gate check (severity=${LICENSE_SEVERITY})..."
 run_trivy fs \
@@ -47,4 +54,4 @@ run_trivy fs \
   --exit-code 1 \
   "$REPO_ROOT"
 
-ci_log "SBOM and license gate passed. Packaging owns release provenance/attestation in .github/workflows/release.yaml."
+ci_log "SPDX & CycloneDX SBOMs and license gate passed. Release provenance attestation is owned by packaging (release.yaml)."

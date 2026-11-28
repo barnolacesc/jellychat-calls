@@ -3,15 +3,17 @@ name: '🔬 Run CodeQL'
 on:
   push:
     branches: [ main ]
-    paths-ignore:
-      - '**/*.md'
   pull_request:
     branches: [ main ]
-    paths-ignore:
-      - '**/*.md'
   schedule:
     - cron: '24 2 * * 4'
   workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   call:
@@ -21,4 +23,4 @@ jobs:
       security-events: write
     uses: jellyfin/jellyfin-meta-plugins/.github/workflows/scan-codeql.yaml@5f6990aa467ae0a6b62c91ad0502e3e1a53117ce # master
     with:
-      repository-name: itsmeares/jellychat
+      repository-name: ${{ github.repository }}

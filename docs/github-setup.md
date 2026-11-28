@@ -1,0 +1,140 @@
+# GitHub Setup, CI Security, and Automation Governance
+
+This guide documents how to configure GitHub repository rules, CI workflows, CodeRabbit, Renovate, and local pre-commit checks for a JellyChat fork or upstream repository without hardcoding environment-specific identifiers or leaking secrets.
+
+## 1. Repository Visibility and Plan Availability Matrix
+
+GitHub features vary by repository visibility (public vs. private/internal) and billing plan. Keep these distinctions in mind regardless of whether your fork is private or public:
+
+| Feature | Public repositories | Private / internal repositories | Official reference |
+| --- | --- | --- | --- |
+| **Repository Rulesets** | Available on all plans, including GitHub Free | Requires GitHub Pro, Team, or Enterprise Cloud | [Managing rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets) |
+| **Push Rulesets** (path/size/extension rules) | Available where supported | Requires GitHub Team or Enterprise Cloud | [About rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) |
+| **Code Scanning (CodeQL)** | Free via Default Setup or Actions workflow | Requires GitHub Code Security / GitHub Advanced Security (GHAS) | [About code scanning](https://docs.github.com/en/code-security/code-scanning) |
+| **Secret Scanning & Push Protection** | Free and enabled by default | Requires GitHub Secret Protection / GHAS | [About secret scanning](https://docs.github.com/en/code-security/secret-scanning) |
+| **Gitleaks in CI (`.github/workflows/build.yaml`) & local pre-commit** | Runs on all plans | Runs on all plans (uses your GitHub Actions minutes) | [Gitleaks](https://github.com/gitleaks/gitleaks) |
+| **Artifact Attestations (`actions/attest-build-provenance`)** | Available on all plans (writes to Sigstore public transparency log) | Requires **GitHub Enterprise Cloud** (not available on private Free/Pro/Team or GHES) | [Using artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) |
+
+## 2. Manual Branch Rules and Tag Rulesets
+
+Configure rules manually in **Settings → Rules → Rulesets** (or **Branch protection rules** if your private plan does not include Rulesets). See [Managing rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets).
+
+### `main` Branch Ruleset
+
+- **Target branch:** `refs/heads/main` (Default branch).
+- **Restrict deletions & block force pushes:** Enabled.
+- **Require a pull request before merging:**
+  - Require at least **1 approval** from a human reviewer with write access (automated reviewers such as CodeRabbit are advisory only).
+  - Dismiss stale pull request approvals when new commits are pushed.
+  - Require conversation resolution before merging.
+- **Require status checks to pass before merging:**
+  - Require branches to be up to date before merging.
+  - Add the exact check names emitted by `.github/workflows/build.yaml`:
+    - `Secrets (Gitleaks full checkout & all refs)`
+    - `OpenSpec validation`
+    - `Frontend (lint, format, tsc, unit tests, build)`
+    - `.NET (format, analyzers, Release build, tests)`
+    - `Package audits (npm & NuGet)`
+    - `SBOM (SPDX & CycloneDX), license gate, Trivy scan`
+    - `Infra/Dev disposable smoke & security`
+    - `Infra/Dev Playwright (disabled)`
+    - `Infra/Dev Playwright (enabled)`
+  - Add `call` (or the CodeQL check name) from `.github/workflows/codeql.yaml` if Code Scanning is enabled for your repository visibility/plan.
+  - *Note:* `.github/workflows/build.yaml` deliberately avoids `paths-ignore` so docs-only pull requests still report all required status checks instead of hanging in `Expected`.
+
+### Release Tag Ruleset (`v*`)
+
+- **Target tags:** `refs/tags/v*` (as referenced by [Release](release.md)).
+- **Restrict creations, updates, and deletions** for non-automation actors; block force pushes so published release tags remain immutable.
+
+## 3. GitHub Actions Security Model (Trusted vs. Untrusted PRs)
+
+Follow [Security for GitHub Actions](https://docs.github.com/en/actions/security-for-github-actions):
+
+- **Default zero token permissions:** `.github/workflows/build.yaml` and `.github/workflows/codeql.yaml` set `permissions: {}` at workflow level. Each CI job explicitly requests only `contents: read` (and `codeql.yaml` adds `actions: read` and `security-events: write` only on its CodeQL job).
+- **No secrets on untrusted PRs:** CI runs on `pull_request` (merge-commit context) without secrets and sets `persist-credentials: false` on every `actions/checkout` step.
+- **Forbidden dangerous triggers:** Do **not** introduce `pull_request_target` or privileged `workflow_run` workflows that check out, execute, or evaluate untrusted pull request code or artifacts.
+- **Fork PR approvals:** Under **Settings → Actions → General → Fork pull request workflows from outside collaborators**, choose **Require approval for all outside collaborators**.
+- **Immutable Action SHA pinning:**
+  - First-party Actions in `.github/workflows/build.yaml` are pinned to full 40-character commit SHAs (`actions/checkout`, `actions/setup-node`, `actions/setup-dotnet`).
+  - Containerized Gitleaks uses the pinned `ghcr.io/gitleaks/gitleaks` `v8.24.2` `linux/amd64` SHA-256 digest; Trivy CLI `v0.76.2` is verified against the official SHA-256 checksum of `trivy_0.76.2_checksums.txt` before extracting.
+  - Under **Settings → Actions → General**, restrict allowed actions and enable SHA-pinning enforcement where supported by your repository/organization plan.
+- **No overlap with `release.yaml`:** `.github/workflows/release.yaml` is owned by packaging and handles version updates, release ZIP creation, `manifest.json` updates, and release publication/provenance. Non-publishing CI never creates releases, pushes commits, or modifies `manifest.json` / `build.yaml` / `Directory.Build.props`.
+
+## 4. CodeQL Compatibility
+
+`.github/workflows/codeql.yaml` preserves the upstream `jellyfin/jellyfin-meta-plugins` CodeQL workflow (`scan-codeql.yaml` pinned by commit SHA) while replacing the hardcoded upstream repository identifier with `${{ github.repository }}` and enforcing top-level `permissions: {}`.
+
+- If your repository is **private** without GitHub Code Security / GHAS, disable `.github/workflows/codeql.yaml` in **Actions** until licensed, or use GitHub's Default Setup once enabled.
+- If a fork chooses to replace the `jellyfin/jellyfin-meta-plugins` reusable workflow with native `github/codeql-action` v4 steps, see [docs/workflows/codeql.yaml.template](workflows/codeql.yaml.template) and resolve the exact `v4` commit SHA from `github/codeql-action` before enabling:
+
+```bash
+git ls-remote --tags https://github.com/github/codeql-action.git 'refs/tags/v4*'
+```
+
+Never place unverified or mutable `@v4` tags into active `.github/workflows/*.yaml` files.
+
+## 5. CodeRabbit Reviewer App Setup and Consent
+
+CodeRabbit is configured in [`.coderabbit.yaml`](../.coderabbit.yaml) and runs as a GitHub App ([CodeRabbit Configuration Docs](https://docs.coderabbit.ai/getting-started/configure-coderabbit), [Configuration Reference](https://docs.coderabbit.ai/reference/configuration)).
+
+### App Installation and Consent
+
+1. A repository owner or organization admin installs the **CodeRabbit** GitHub App from GitHub Marketplace and grants explicit installation/OAuth consent.
+2. **Scope consent carefully for private repositories:** Under **Settings → Integrations → GitHub Apps → CodeRabbit → Configure → Repository access**, prefer **Only select repositories** and whitelist only the specific fork/repositories you intend CodeRabbit to read and comment on.
+3. Review permission updates manually whenever GitHub notifies of an app permission change before clicking **Accept new permissions**.
+4. `.coderabbit.yaml` sets `request_changes_workflow: false` so CodeRabbit comments are advisory only; human maintainer approval remains required for merge, especially for authorization and security-sensitive changes (see [Manual Authorization Review](manual-authorization-review.md)).
+
+### Targeted Path Instructions
+
+`.coderabbit.yaml` configures `reviews.tools.gitleaks` plus focused `path_instructions` for:
+
+- **Signaling scope, revocation, and TURN brief leases** (`Api/**`, `Infrastructure/**`, `Configuration/**`, `web-src/**`)
+- **Explicit retry bounds and media/observer cleanup** (`web-src/**`, `Infrastructure/**`)
+- **Concurrency & race conditions** (`Infrastructure/**`, `Jellyfin.Plugin.JellyChat.Tests/**`)
+- **Jellyfin 12.0.0 ABI bounds & release file protection** (`**/Jellyfin.Plugin.JellyChat.csproj`, `build.yaml`, `manifest.json`, `Directory.Build.props`)
+- **CI supply-chain security & non-production isolation** (`.github/**`, `scripts/**`, `infra/dev/**`)
+- **OpenSpec alignment** (`openspec/**`)
+
+## 6. Renovate Configuration
+
+[`.github/renovate.json`](../.github/renovate.json) extends `config:recommended`, `mergeConfidence:all-badges`, `security:minimumReleaseAgeNpm`, and `helpers:pinGitHubActionDigests` ([Renovate Configuration Options](https://docs.renovatebot.com/configuration-options/)):
+
+- **Minimum Jellyfin ABI preserved:** `Jellyfin.Controller`, `Jellyfin.Model`, and `/^Jellyfin\./` NuGet packages are disabled (`"enabled": false`) so Renovate never raises the minimum Jellyfin `12.0.0` target ABI automatically.
+- **No risky automerge:** `"automerge": false` and `"platformAutomerge": false` are enforced globally, per-package, and for `vulnerabilityAlerts`.
+- **Release age & major approval:** Standard updates wait `minimumReleaseAge: "7 days"`, and all `major` updates (including `.NET` SDK / `global.json`) require manual Dependency Dashboard approval.
+
+## 7. Security Scans, Audits, SBOM, License Gate, and Trivy Policy
+
+All CI logic lives in [`scripts/ci/`](../scripts/ci/) so every check can be run deterministically locally and in Actions:
+
+- **Full-checkout all-refs Gitleaks (`scripts/ci/gitleaks.sh`):** Mandatory CI job with `fetch-depth: 0` running `gitleaks git --log-opts="--all"`. Optional local pre-commit is provided in [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) (`pip install pre-commit && pre-commit install`), or developers can run `bash ./scripts/ci/gitleaks.sh --staged`.
+- **Frontend lint, format, typecheck, test, build (`scripts/ci/frontend.sh`):**
+  - Runs `npx tsc -b --pretty false` and `npx tsc --noEmit --pretty false` from `web-src/`.
+  - Runs `scripts/ci/frontend-lint.mjs`, a deterministic TypeScript compiler-API AST + `.editorconfig` format gate using the already-installed `typescript` package (forbids `eval`, `new Function`, `document.write`, `dangerouslySetInnerHTML`, `innerHTML`/`outerHTML` assignment, `debugger`, `with`, CRLF, tabs, trailing whitespace, missing EOF newline, and conflict markers).
+  - Runs Vitest (`npm test`), `node --test scripts/release-notes.test.mjs`, `npm run build`, and `git diff --exit-code` on committed `Jellyfin.Plugin.JellyChat/Web/` assets.
+- **Package audits (`scripts/ci/audit.sh`):** Runs `npm --prefix web-src audit --audit-level=high` and `dotnet list Jellyfin.Plugin.JellyChat.sln package --vulnerable --include-transitive` (explicitly failing if any vulnerable NuGet package is listed). Because both npm and NuGet ecosystems are already audited here, OSV-Scanner is **not duplicated** in CI; [`scripts/ci/osv.sh`](../scripts/ci/osv.sh) remains available for optional local SBOM/lockfile cross-checks.
+- **SPDX & CycloneDX SBOM + License Gate (`scripts/ci/sbom-license.sh`):** Generates both `artifacts/sbom/jellychat.cdx.json` (CycloneDX) and `artifacts/sbom/jellychat.spdx.json` (SPDX), then runs `trivy fs --scanners license --license-full --severity HIGH,CRITICAL --exit-code 1` to catch restricted/incompatible licenses against JellyChat's GPL-3.0 license.
+- **Trivy report scans for pinned optional images (`scripts/ci/trivy.sh`):**
+  - Scans the repository filesystem (`vuln,misconfig,license`).
+  - When `TRIVY_PINNED_IMAGES` (repository variable) / `TRIVY_EXAMPLE_IMAGES` (env var) is set, verifies each image uses an immutable `@sha256:` digest and produces full JSON + table reports (`artifacts/trivy/image-*.json`) **without `--ignore-unfixed`**.
+  - **Release policy for existing known base-image issues:** Known upstream OS/base-image CVEs (such as Debian/Jellyfin base-layer advisories) are **never silently ignored**. CI emits full reports on every run; release gates (`TRIVY_STRICT_IMAGE_GATE=1`) and packaging triage decide whether an upstream image digest bump or documented exception is required before cutting a release.
+- **Provenance coordination:** Release artifact provenance/attestation belongs to packaging in `.github/workflows/release.yaml` (and depends on repository visibility/plan as noted in Section 1).
+
+## 8. Disposable `infra/dev` Integration and Packaging Lock-Change Requests
+
+### Disposable `infra/dev` Smoke/Security & Playwright Split
+
+`.github/workflows/build.yaml` wires `infra-dev-smoke` and `playwright` (`disabled` and `enabled` matrix modes) through [`scripts/ci/infra-dev.sh`](../scripts/ci/infra-dev.sh):
+
+- Strictly local/disposable only: rejects non-local `JELLYFIN_URL` values and never touches production servers or `k3s`.
+- Automatically picks up `infra/dev/` entrypoints (`infra/dev/smoke-security.sh`, `infra/dev/smoke.sh`, `infra/dev/security.sh`, `infra/dev/playwright.sh`, `infra/dev/down.sh`) once merged.
+- Set repository variable `REQUIRE_INFRA_DEV=true` once `infra/dev/` is present on `main` so missing `infra/dev/` scripts fail rather than warn-skipping.
+
+### Packaging Lock-Change Requests (Not Modified Here)
+
+Per repository ownership boundaries, dependency manifests and lockfiles (`web-src/package.json`, `web-src/package-lock.json`, `*.csproj`) are reserved by packaging. If the team wants dedicated external lint/E2E/NuGet lock tooling beyond the deterministic gates already active, packaging should review and commit the following lockfile changes:
+
+1. **Frontend lint/format (optional upgrade over `scripts/ci/frontend-lint.mjs`):** Add `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, and `prettier` to `web-src/package.json` `devDependencies` with `"lint"` and `"format:check"` scripts, and regenerate `web-src/package-lock.json`. (`scripts/ci/frontend.sh` already invokes `npm run lint` and `npm run format:check` automatically if present.)
+2. **Playwright test runner:** Add `@playwright/test` (or `playwright-core` if shared with `scripts/screenshots.mjs`) to the appropriate dev/E2E manifest and lockfile when `infra/dev/playwright.sh` is wired.
+3. **NuGet lockfile (optional if OSV-Scanner NuGet scanning without SBOM is desired):** Enable `<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>` in `.csproj` / `Directory.Build.props` and commit `packages.lock.json`.

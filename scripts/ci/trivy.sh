@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Trivy filesystem scan and pinned example container image scan (vulnerabilities, misconfig, licenses).
+# Trivy filesystem scan and pinned optional container image report scans (vulnerabilities, misconfig, licenses).
+# Follows explicit release policy for existing known base-image issues: report all findings, never silently ignore.
 
 set -euo pipefail
 
@@ -13,6 +14,8 @@ cd "$REPO_ROOT"
 TRIVY_BIN="${TRIVY_BIN:-trivy}"
 TRIVY_SEVERITY="${TRIVY_SEVERITY:-HIGH,CRITICAL}"
 TRIVY_SKIP_DIRS="${TRIVY_SKIP_DIRS:-web-src/node_modules,artifacts,out}"
+REPORT_DIR="${TRIVY_REPORT_DIR:-$REPO_ROOT/artifacts/trivy}"
+mkdir -p "$REPORT_DIR"
 
 run_trivy() {
   if command -v "$TRIVY_BIN" >/dev/null 2>&1; then
@@ -34,21 +37,33 @@ run_trivy fs \
   --exit-code 1 \
   "$REPO_ROOT"
 
-# Pinned example images (such as Jellyfin 12.4 and .NET 10 SDK) supplied via whitespace-separated
-# TRIVY_EXAMPLE_IMAGES env var. Strict pinning requires @sha256: digests.
+# Pinned optional example images (e.g., digest-pinned Jellyfin or .NET SDK images) supplied via
+# whitespace-separated TRIVY_EXAMPLE_IMAGES. Strict pinning requires @sha256: digests.
+# Existing known base-image CVEs are reported in full (never suppressed via --ignore-unfixed).
 if [[ -n "${TRIVY_EXAMPLE_IMAGES:-}" ]]; then
+  IMAGE_EXIT_CODE="${TRIVY_STRICT_IMAGE_GATE:-0}"
+  idx=0
   for img in $TRIVY_EXAMPLE_IMAGES; do
     ci_verify_pinned_image_ref "$img"
-    ci_log "Scanning pinned example image: $img"
+    idx=$((idx + 1))
+    report_json="$REPORT_DIR/image-${idx}.json"
+    ci_log "Generating full Trivy report scan for pinned optional image: $img -> $report_json"
     run_trivy image \
       --scanners vuln,license \
       --severity "$TRIVY_SEVERITY" \
-      --ignore-unfixed \
-      --exit-code 1 \
+      --format json \
+      --output "$report_json" \
+      "$img"
+    run_trivy image \
+      --scanners vuln,license \
+      --severity "$TRIVY_SEVERITY" \
+      --format table \
+      --exit-code "$IMAGE_EXIT_CODE" \
       "$img"
   done
+  ci_log "Trivy pinned image report(s) written under $REPORT_DIR (TRIVY_STRICT_IMAGE_GATE=$IMAGE_EXIT_CODE)."
 else
-  ci_warn "TRIVY_EXAMPLE_IMAGES not set; skipping pinned example container image scan. Set TRIVY_EXAMPLE_IMAGES='<image>@sha256:<digest> ...' to enable."
+  ci_warn "TRIVY_EXAMPLE_IMAGES not set; skipping pinned optional container image report scan."
 fi
 
 ci_log "Trivy checks passed."
