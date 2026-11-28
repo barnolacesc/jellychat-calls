@@ -17,13 +17,21 @@ import { readZipEntries } from "./zip.mjs";
 
 const MD5_RE = /^[a-f0-9]{32}$/;
 const SHA256_RE = /^([a-f0-9]{64})\s{2}(.+)$/;
+const REQUIRED_ARCHIVE_FILES = [
+  PLUGIN_ASSEMBLY,
+  "LICENSE",
+  "ATTRIBUTION.md",
+  "THIRD_PARTY_NOTICES.md",
+  "SOURCE.json",
+  "meta.json"
+];
 
 export function buildEmptyCatalog(repoRoot) {
   const meta = loadPluginMetadata(repoRoot);
   return [
     {
       guid: meta.guid,
-      name: meta.name || PRODUCT_NAME,
+      name: meta.productName || meta.name || PRODUCT_NAME,
       overview: meta.overview,
       description: meta.description,
       owner: meta.owner,
@@ -136,10 +144,13 @@ export function verifyPackagedArtifact({ zipPath, sha256Path, expectedSemver }) 
   const entries = readZipEntries(zipBuffer);
   const entryMap = new Map(entries.map((e) => [e.name, e]));
 
-  for (const requiredFile of [PLUGIN_ASSEMBLY, "LICENSE", "SOURCE.json", "meta.json"]) {
+  for (const requiredFile of REQUIRED_ARCHIVE_FILES) {
     if (!entryMap.has(requiredFile)) {
       throw new Error(`Packaged ZIP is missing required file "${requiredFile}".`);
     }
+  }
+  if (!entries.some((e) => e.name.startsWith("licenses/") && e.size > 0)) {
+    throw new Error('Packaged ZIP is missing non-empty license entries under "licenses/".');
   }
 
   const sourceJson = JSON.parse(entryMap.get("SOURCE.json").data.toString("utf8"));
@@ -149,6 +160,9 @@ export function verifyPackagedArtifact({ zipPath, sha256Path, expectedSemver }) 
 
   if (sourceJson.guid !== PLUGIN_GUID || metaJson.guid !== PLUGIN_GUID) {
     throw new Error("Packaged ZIP GUID does not match JellyChat Calls.");
+  }
+  if (typeof sourceJson.sourceCommit !== "string" || !sourceJson.sourceCommit.trim()) {
+    throw new Error("Packaged ZIP SOURCE.json must record exact revision sourceCommit.");
   }
 
   const parsedVersion = parseSemVer(expectedSemver || sourceJson.semver);

@@ -19,18 +19,19 @@ import { createDeterministicZip } from "./zip.mjs";
 
 const DEFAULT_TIMESTAMP = "2026-01-01T00:00:00Z";
 
-function collectFilesRecursively(rootDir, currentDir = rootDir) {
+function collectFilesRecursively(rootDir, currentDir = rootDir, prefix = "") {
   const entries = fs.readdirSync(currentDir, { withFileTypes: true });
   const files = [];
   for (const entry of entries) {
     const fullPath = path.join(currentDir, entry.name);
     if (entry.isSymbolicLink()) {
-      throw new Error(`Refusing to package symlink in publish directory: ${fullPath}`);
+      throw new Error(`Refusing to package symlink: ${fullPath}`);
     }
     if (entry.isDirectory()) {
-      files.push(...collectFilesRecursively(rootDir, fullPath));
+      files.push(...collectFilesRecursively(rootDir, fullPath, prefix));
     } else if (entry.isFile()) {
-      const rel = path.relative(rootDir, fullPath).split(path.sep).join("/");
+      const relRaw = path.relative(rootDir, fullPath).split(path.sep).join("/");
+      const rel = prefix ? `${prefix}/${relRaw}` : relRaw;
       assertSafeArchivePath(rel);
       files.push({ rel, fullPath });
     }
@@ -73,7 +74,8 @@ export function packagePlugin(options) {
     changelogPath,
     timestamp: explicitTimestamp,
     sourceCommit = "local-uncommitted",
-    repoUrl = null
+    repoUrl = null,
+    requirePeDll = false
   } = options;
 
   if (!publishDir) {
@@ -86,9 +88,27 @@ export function packagePlugin(options) {
   const resolvedRepoRoot = path.resolve(repoRoot);
   const resolvedPublishDir = path.resolve(publishDir);
   const resolvedOutputDir = path.resolve(outputDir);
+
   const licensePath = path.join(resolvedRepoRoot, "LICENSE");
-  if (!fs.existsSync(licensePath)) {
-    throw new Error(`Upstream LICENSE file must exist at ${licensePath}.`);
+  const attributionPath = path.join(resolvedRepoRoot, "ATTRIBUTION.md");
+  const thirdPartyPath = path.join(resolvedRepoRoot, "THIRD_PARTY_NOTICES.md");
+  const licensesDir = path.join(resolvedRepoRoot, "licenses");
+
+  for (const [label, filePath] of [
+    ["LICENSE", licensePath],
+    ["ATTRIBUTION.md", attributionPath],
+    ["THIRD_PARTY_NOTICES.md", thirdPartyPath]
+  ]) {
+    if (!fs.existsSync(filePath)) {
+      throw new Error(`Required root legal/notice file ${label} not found at ${filePath}.`);
+    }
+  }
+  if (!fs.existsSync(licensesDir) || !fs.statSync(licensesDir).isDirectory()) {
+    throw new Error(`Required root licenses/ directory not found at ${licensesDir}.`);
+  }
+  const licenseDirFiles = collectFilesRecursively(licensesDir, licensesDir, "licenses");
+  if (licenseDirFiles.length === 0) {
+    throw new Error(`Root licenses/ directory at ${licensesDir} must contain at least one license file.`);
   }
 
   const semver = rawSemver || readVersionSource(resolvedRepoRoot).semver;
@@ -110,28 +130,46 @@ export function packagePlugin(options) {
   }
 
   const collected = collectFilesRecursively(resolvedPublishDir);
-  const hasPrimaryAssembly = collected.some((file) => file.rel === PLUGIN_ASSEMBLY);
-  if (!hasPrimaryAssembly) {
+  const primaryDllEntry = collected.find((file) => file.rel === PLUGIN_ASSEMBLY);
+  if (!primaryDllEntry) {
     throw new Error(`Publish directory ${resolvedPublishDir} is missing required assembly ${PLUGIN_ASSEMBLY}.`);
+  }
+
+  const primaryDllBytes = fs.readFileSync(primaryDllEntry.fullPath);
+  if (primaryDllBytes.length === 0) {
+    throw new Error(`Assembly ${PLUGIN_ASSEMBLY} must not be empty.`);
+  }
+  if (requirePeDll && (primaryDllBytes.length < 2 || primaryDllBytes[0] !== 0x4d || primaryDllBytes[1] !== 0x5a)) {
+    throw new Error(`Assembly ${PLUGIN_ASSEMBLY} is not a valid PE/COFF .NET DLL (missing MZ header).`);
   }
 
   for (const file of collected) {
     assertNoUpstreamReferences(file.rel, `publish file ${file.rel}`);
   }
 
-  const RESERVED_IN_ZIP = new Set(["license", "meta.json", "source.json"]);
+  const RESERVED_IN_ZIP = new Set([
+    "license",
+    "attribution.md",
+    "third_party_notices.md",
+    "meta.json",
+    "source.json"
+  ]);
   const entries = [];
   for (const file of collected) {
-    if (RESERVED_IN_ZIP.has(file.rel.toLowerCase())) {
+    const lower = file.rel.toLowerCase();
+    if (RESERVED_IN_ZIP.has(lower) || lower.startsWith("licenses/")) {
       continue;
     }
     entries.push({
       name: file.rel,
-      data: fs.readFileSync(file.fullPath)
+      data: file.rel === PLUGIN_ASSEMBLY ? primaryDllBytes : fs.readFileSync(file.fullPath)
     });
   }
 
   const licenseBytes = fs.readFileSync(licensePath);
+  const attributionBytes = fs.readFileSync(attributionPath);
+  const thirdPartyBytes = fs.readFileSync(thirdPartyPath);
+
   const metaJson = {
     guid: PLUGIN_GUID,
     name: PRODUCT_NAME,
@@ -159,7 +197,12 @@ export function packagePlugin(options) {
     channel: parsedVersion.channel,
     tag: parsedVersion.tag,
     license: metadata.license || "GPL-3.0-only",
-    licenseFile: "LICENSE",
+    noticeFiles: [
+      "LICENSE",
+      "ATTRIBUTION.md",
+      "THIRD_PARTY_NOTICES.md",
+      ...licenseDirFiles.map((f) => f.rel).sort()
+    ],
     sourceCommit,
     sourceRepository: repoUrl || null,
     reproducibleTimestamp: timestamp
@@ -167,6 +210,9 @@ export function packagePlugin(options) {
 
   entries.push(
     { name: "LICENSE", data: licenseBytes },
+    { name: "ATTRIBUTION.md", data: attributionBytes },
+    { name: "THIRD_PARTY_NOTICES.md", data: thirdPartyBytes },
+    ...licenseDirFiles.map((f) => ({ name: f.rel, data: fs.readFileSync(f.fullPath) })),
     { name: "meta.json", data: Buffer.from(JSON.stringify(metaJson, null, 2) + "\n", "utf8") },
     { name: "SOURCE.json", data: Buffer.from(JSON.stringify(sourceJson, null, 2) + "\n", "utf8") }
   );
@@ -180,7 +226,6 @@ export function packagePlugin(options) {
 
   const md5 = crypto.createHash("md5").update(zipBuffer).digest("hex");
   const sha256 = crypto.createHash("sha256").update(zipBuffer).digest("hex");
-  const licenseSha256 = crypto.createHash("sha256").update(licenseBytes).digest("hex");
 
   fs.mkdirSync(resolvedOutputDir, { recursive: true });
   fs.writeFileSync(zipPath, zipBuffer);
@@ -195,7 +240,11 @@ export function packagePlugin(options) {
       md5,
       sha256
     },
-    licenseDigestSha256: licenseSha256,
+    legalDigestsSha256: {
+      LICENSE: crypto.createHash("sha256").update(licenseBytes).digest("hex"),
+      "ATTRIBUTION.md": crypto.createHash("sha256").update(attributionBytes).digest("hex"),
+      "THIRD_PARTY_NOTICES.md": crypto.createHash("sha256").update(thirdPartyBytes).digest("hex")
+    },
     contents: entries
       .map((entry) => ({
         path: entry.name,
@@ -213,6 +262,7 @@ export function packagePlugin(options) {
     jellyfinVersion: parsedVersion.jellyfinVersion,
     channel: parsedVersion.channel,
     tag: parsedVersion.tag,
+    sourceCommit,
     timestamp,
     changelog: resolvedNotes,
     zipName,
@@ -258,7 +308,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     changelogPath: flags.changelog,
     timestamp: flags.timestamp,
     sourceCommit: flags["source-commit"] || process.env.GITHUB_SHA || "local-uncommitted",
-    repoUrl: flags["repo-url"] || null
+    repoUrl: flags["repo-url"] || null,
+    requirePeDll: Boolean(flags["require-pe-dll"])
   });
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 }

@@ -34,6 +34,37 @@ export function assertSafeUrl(rawUrl, options = {}) {
     throw new Error(`${label} contains whitespace or control characters.`);
   }
 
+  // Inspect the raw authority/path before `new URL()` collapses dot segments like `/../`.
+  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/.exec(rawUrl);
+  if (!schemeMatch) {
+    throw new Error(`${label} is not a valid hierarchical URL: ${rawUrl}`);
+  }
+  const rawPath = schemeMatch[3] || "";
+  if (rawPath.includes("\\")) {
+    throw new Error(`${label} contains backslash path separators.`);
+  }
+  const rawSegments = rawPath.split("/");
+  for (const seg of rawSegments) {
+    if (!seg) continue;
+    let decoded;
+    try {
+      decoded = decodeURIComponent(seg);
+    } catch {
+      throw new Error(`${label} contains malformed percent-encoding.`);
+    }
+    if (
+      seg === "." ||
+      seg === ".." ||
+      decoded === "." ||
+      decoded === ".." ||
+      decoded.includes("/") ||
+      decoded.includes("\\") ||
+      decoded.includes("\0")
+    ) {
+      throw new Error(`${label} contains path traversal segments.`);
+    }
+  }
+
   let parsed;
   try {
     parsed = new URL(rawUrl);
@@ -58,22 +89,11 @@ export function assertSafeUrl(rawUrl, options = {}) {
     throw new Error(`${label} must not contain query parameters or fragments.`);
   }
 
-  const decodedSegments = parsed.pathname.split("/").map((seg) => {
-    try {
-      return decodeURIComponent(seg);
-    } catch {
-      throw new Error(`${label} contains malformed percent-encoding.`);
-    }
-  });
-
-  if (decodedSegments.some((seg) => seg === ".." || seg === "." || seg.includes("\\") || seg.includes("\0"))) {
-    throw new Error(`${label} contains path traversal segments.`);
-  }
-
   assertNoUpstreamReferences(rawUrl, label);
 
   if (expectedFilename) {
-    const baseName = decodedSegments[decodedSegments.length - 1];
+    const normalizedSegments = parsed.pathname.split("/").filter(Boolean);
+    const baseName = normalizedSegments[normalizedSegments.length - 1] || "";
     if (baseName !== expectedFilename) {
       throw new Error(`${label} filename "${baseName}" does not match expected "${expectedFilename}".`);
     }

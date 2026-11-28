@@ -1,76 +1,154 @@
-name: "🚀 Release"
+name: "🚀 JellyChat Calls Release"
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
-      version:
-        description: "Release version without the leading v (for example, 2.1.2)"
-        required: true
+      semver:
+        description: "Release SemVer without calls-v prefix (defaults to packaging/version.json)"
+        required: false
         type: string
       changelog:
-        description: "Concise user-facing release notes used in release metadata"
-        required: true
+        description: "Concise user-facing release notes for catalog and release metadata"
+        required: false
         type: string
-      prerelease:
-        description: "Publish as a prerelease"
+      publish_release:
+        description: "Publish reviewed draft release artifacts (requires CALLS_PUBLISH_ENABLED=true)"
+        required: true
+        default: false
+        type: boolean
+      update_catalog:
+        description: "Open reviewed catalog PR after approved release (requires CALLS_CATALOG_PR_ENABLED=true)"
         required: true
         default: false
         type: boolean
 
+permissions: {}
+
 concurrency:
-  group: jellychat-release
+  group: jellychat-calls-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  publish:
+  preflight:
+    name: "Preflight Opt-In & Protected Ref Guard"
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && github.ref == 'refs/heads/main' && github.ref_protected == true
+    permissions:
+      contents: read
+    outputs:
+      release_enabled: ${{ steps.gate.outputs.release_enabled }}
+      publish_enabled: ${{ steps.gate.outputs.publish_enabled }}
+      catalog_pr_enabled: ${{ steps.gate.outputs.catalog_pr_enabled }}
+    steps:
+      - name: Enforce Fail-Closed Opt-In & Protected Main Ref
+        id: gate
+        env:
+          CALLS_RELEASE_ENABLED: ${{ vars.CALLS_RELEASE_ENABLED }}
+          CALLS_PUBLISH_ENABLED: ${{ vars.CALLS_PUBLISH_ENABLED }}
+          CALLS_CATALOG_PR_ENABLED: ${{ vars.CALLS_CATALOG_PR_ENABLED }}
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          if [[ "${GITHUB_REF}" != "refs/heads/main" || "${REF_PROTECTED}" != "true" ]]; then
+            echo "::error::Release workflow requires protected refs/heads/main."
+            exit 1
+          fi
+          if [[ "${CALLS_RELEASE_ENABLED}" != "true" ]]; then
+            echo "Fail-closed: vars.CALLS_RELEASE_ENABLED is not 'true'."
+            {
+              echo "release_enabled=false"
+              echo "publish_enabled=false"
+              echo "catalog_pr_enabled=false"
+            } >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          PUBLISH_ENABLED="false"
+          if [[ "${CALLS_PUBLISH_ENABLED}" == "true" ]]; then
+            PUBLISH_ENABLED="true"
+          fi
+          CATALOG_PR_ENABLED="false"
+          if [[ "${CALLS_CATALOG_PR_ENABLED}" == "true" ]]; then
+            CATALOG_PR_ENABLED="true"
+          fi
+          {
+            echo "release_enabled=true"
+            echo "publish_enabled=${PUBLISH_ENABLED}"
+            echo "catalog_pr_enabled=${CATALOG_PR_ENABLED}"
+          } >> "${GITHUB_OUTPUT}"
+
+  release-please:
+    name: "Release Please Draft PR / Tag"
+    needs: preflight
+    runs-on: ubuntu-latest
+    if: >-
+      needs.preflight.outputs.release_enabled == 'true' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.ref_protected == true
+    environment: calls-release-please
     permissions:
       contents: write
       pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+      release_id: ${{ steps.release.outputs.id }}
+      upload_url: ${{ steps.release.outputs.upload_url }}
     steps:
-      - name: Checkout main
+      - name: Checkout Exact Triggering Commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Validate release inputs
-        env:
-          CHANGELOG_INPUT: ${{ inputs.changelog }}
-          RELEASE_VERSION_INPUT: ${{ inputs.version }}
-        run: |
-          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
-            echo "Release workflow must be run from main." >&2
-            exit 1
-          fi
+      - name: Run Release Please (Draft + Force Tag)
+        id: release
+        uses: googleapis/release-please-action@16a9c90856f42705d54a6fda1823352bdc62cf38 # v4.4.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          target-branch: main
 
-          if [[ ! "${RELEASE_VERSION_INPUT}" =~ ^([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-            echo "Release version must use MAJOR.MINOR.PATCH, for example 2.1.2." >&2
-            exit 1
-          fi
-
-          if [[ -z "${CHANGELOG_INPUT//[[:space:]]/}" ]]; then
-            echo "Changelog must not be empty." >&2
-            exit 1
-          fi
-
-          RELEASE_VERSION="${BASH_REMATCH[1]}"
-          PLUGIN_VERSION="${RELEASE_VERSION}.0"
-          TAG_NAME="v${RELEASE_VERSION}"
-          ASSET_NAME="Jellyfin.Plugin.JellyChat_${RELEASE_VERSION}.zip"
-          echo "RELEASE_VERSION=${RELEASE_VERSION}" >> "${GITHUB_ENV}"
-          echo "PLUGIN_VERSION=${PLUGIN_VERSION}" >> "${GITHUB_ENV}"
-          echo "TAG_NAME=${TAG_NAME}" >> "${GITHUB_ENV}"
-          echo "ASSET_NAME=${ASSET_NAME}" >> "${GITHUB_ENV}"
-
-      - name: Reject an existing release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if git show-ref --verify --quiet "refs/tags/${TAG_NAME}" || gh release view "${TAG_NAME}" > /dev/null 2>&1; then
-            echo "Tag or release ${TAG_NAME} already exists." >&2
-            exit 1
-          fi
+  guarded-build:
+    name: "Guarded Build, Test & Deterministic Package"
+    needs:
+      - preflight
+      - release-please
+    runs-on: ubuntu-latest
+    if: >-
+      always() &&
+      needs.preflight.result == 'success' &&
+      needs.preflight.outputs.release_enabled == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      github.ref_protected == true &&
+      (
+        (github.event_name == 'workflow_dispatch') ||
+        (github.event_name == 'push' && needs.release-please.result == 'success' && needs.release-please.outputs.release_created == 'true')
+      )
+    environment: calls-build
+    permissions:
+      contents: read
+    outputs:
+      semver: ${{ steps.meta.outputs.semver }}
+      jellyfin_version: ${{ steps.meta.outputs.jellyfin_version }}
+      channel: ${{ steps.meta.outputs.channel }}
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      zip_name: ${{ steps.package.outputs.zip_name }}
+      zip_sha256: ${{ steps.package.outputs.zip_sha256 }}
+      zip_md5: ${{ steps.package.outputs.zip_md5 }}
+      release_id: ${{ needs.release-please.outputs.release_id }}
+    steps:
+      - name: Checkout Exact Triggering Commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -79,219 +157,257 @@ jobs:
           cache: npm
           cache-dependency-path: web-src/package-lock.json
 
-      - name: Prepare release metadata
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          CHANGELOG_INPUT: ${{ inputs.changelog }}
-        with:
-          script: |
-            const fs = require('fs');
-            const releaseVersion = process.env.RELEASE_VERSION;
-            const pluginVersion = process.env.PLUGIN_VERSION;
-            const changelog = process.env.CHANGELOG_INPUT.replace(/\r\n/g, ' ').replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
-
-            let buildProps = fs.readFileSync('Directory.Build.props', 'utf8');
-            for (const field of ['Version', 'AssemblyVersion', 'FileVersion']) {
-              const pattern = new RegExp(`<${field}>[^<]+</${field}>`);
-              if (!pattern.test(buildProps)) {
-                throw new Error(`Directory.Build.props is missing ${field}.`);
-              }
-              buildProps = buildProps.replace(pattern, `<${field}>${pluginVersion}</${field}>`);
-            }
-            fs.writeFileSync('Directory.Build.props', buildProps);
-
-            let buildMetadata = fs.readFileSync('build.yaml', 'utf8');
-            const buildChangelog = /^changelog:\s*>\s*\n(?:[ \t]+.*(?:\n|$))+/m;
-            if (!/^version:\s*["']?\d+\.\d+\.\d+\.\d+["']?\s*$/m.test(buildMetadata) || !buildChangelog.test(buildMetadata)) {
-              throw new Error('build.yaml must contain version and changelog fields.');
-            }
-            buildMetadata = buildMetadata
-              .replace(/^version:.*$/m, `version: "${pluginVersion}"`)
-              .replace(buildChangelog, `changelog: >\n  ${changelog}\n`);
-            fs.writeFileSync('build.yaml', buildMetadata);
-
-            const packageJson = JSON.parse(fs.readFileSync('web-src/package.json', 'utf8'));
-            const packageLock = JSON.parse(fs.readFileSync('web-src/package-lock.json', 'utf8'));
-            if (!packageLock.packages?.['']) {
-              throw new Error('web-src/package-lock.json is missing the root package.');
-            }
-            packageJson.version = releaseVersion;
-            packageLock.version = releaseVersion;
-            packageLock.packages[''].version = releaseVersion;
-            fs.writeFileSync('web-src/package.json', JSON.stringify(packageJson, null, 2) + '\n');
-            fs.writeFileSync('web-src/package-lock.json', JSON.stringify(packageLock, null, 2) + '\n');
-
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
 
-      - name: Build frontend assets
-        working-directory: web-src
+      - name: Run Packaging & Catalog Unit Tests
+        run: node --test packaging/tests/*.test.mjs
+
+      - name: Install, Test, Build & Verify Prebuilt Frontend Assets
         run: |
-          npm ci
-          npm run build
+          npm --prefix web-src ci
+          npm --prefix web-src test
+          npm --prefix web-src run build
+          git diff --exit-code -- Jellyfin.Plugin.JellyChat/Web/
 
-      - name: Verify frontend assets
-        run: git diff --exit-code -- Jellyfin.Plugin.JellyChat/Web/jellychat.js Jellyfin.Plugin.JellyChat/Web/jellychat.css
-
-      - name: Test plugin
-        run: dotnet test Jellyfin.Plugin.JellyChat.Tests/Jellyfin.Plugin.JellyChat.Tests.csproj -c Release
-
-      - name: Publish plugin
-        run: dotnet publish Jellyfin.Plugin.JellyChat/Jellyfin.Plugin.JellyChat.csproj -c Release
-
-      - name: Package plugin and compute checksum
-        run: |
-          mkdir -p artifacts
-          (
-            cd Jellyfin.Plugin.JellyChat/bin/Release/net10.0/publish
-            zip -q -r "${GITHUB_WORKSPACE}/artifacts/${ASSET_NAME}" .
-          )
-          CHECKSUM=$(md5sum "artifacts/${ASSET_NAME}" | awk '{print $1}')
-          echo "CHECKSUM=${CHECKSUM}" >> "${GITHUB_ENV}"
-
-      - name: Update manifest.json
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      - name: Resolve Version & Verify Compile Props Sync
+        id: meta
         env:
-          CHANGELOG_INPUT: ${{ inputs.changelog }}
-        with:
-          script: |
-            const fs = require('fs');
-            const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
-            const releaseVersion = process.env.RELEASE_VERSION;
-            const pluginVersion = process.env.PLUGIN_VERSION;
-            const buildMetadata = fs.readFileSync('build.yaml', 'utf8');
-            const targetAbiMatch = buildMetadata.match(/^targetAbi:\s*["']?(\d+\.\d+\.\d+\.\d+)["']?\s*$/m);
-            if (!targetAbiMatch) {
-              core.setFailed('build.yaml must contain a four-part targetAbi.');
-              return;
-            }
-
-            const targetAbi = targetAbiMatch[1];
-            const changelog = process.env.CHANGELOG_INPUT.replace(/\r\n/g, ' ').replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
-            const now = new Date().toISOString().replace(/\.\d{3}Z$/, '');
-            const sourceUrl = `https://github.com/${{ github.repository }}/releases/download/${process.env.TAG_NAME}/Jellyfin.Plugin.JellyChat_${releaseVersion}.zip`;
-            const newEntry = {
-              changelog,
-              targetAbi,
-              version: pluginVersion,
-              sourceUrl,
-              checksum: process.env.CHECKSUM,
-              timestamp: now
-            };
-
-            const overview = buildMetadata.match(/^overview:\s*"([^"]+)"\s*$/m);
-            const description = buildMetadata.match(/^description:\s*>\s*\n((?:[ \t]+.*(?:\n|$))+)/m);
-            if (!overview || !description) {
-              core.setFailed('build.yaml must contain overview and a folded description.');
-              return;
-            }
-            manifest[0].overview = overview[1];
-            manifest[0].description = description[1].split('\n').map(part => part.trim()).filter(Boolean).join(' ');
-            manifest[0].versions = manifest[0].versions.filter(entry => entry.version !== pluginVersion && entry.version !== releaseVersion);
-            manifest[0].versions.unshift(newEntry);
-            fs.writeFileSync('manifest.json', JSON.stringify(manifest, null, 4) + '\n');
-
-      - name: Commit release metadata
+          INPUT_SEMVER: ${{ inputs.semver }}
+          RP_VERSION: ${{ needs.release-please.outputs.version }}
+          INPUT_CHANGELOG: ${{ inputs.changelog }}
         run: |
-          BRANCH="automation/update-manifest-${PLUGIN_VERSION}"
-          TITLE="release: update manifest and version to ${PLUGIN_VERSION}"
+          SEMVER="${RP_VERSION:-${INPUT_SEMVER}}"
+          if [[ -z "${SEMVER}" ]]; then
+            SEMVER=$(node -e 'const fs=require("fs"); console.log(JSON.parse(fs.readFileSync("packaging/version.json","utf8")).semver);')
+          fi
+          if [[ -n "${INPUT_CHANGELOG}" ]]; then
+            node packaging/scripts/version.mjs sync --semver "${SEMVER}" --changelog "${INPUT_CHANGELOG}"
+          else
+            node packaging/scripts/version.mjs sync --semver "${SEMVER}"
+          fi
+          node packaging/scripts/version.mjs verify
+          JELLYFIN_VERSION=$(node -e 'const fs=require("fs"); console.log(JSON.parse(fs.readFileSync("packaging/version.json","utf8")).jellyfinVersion);')
+          CHANNEL=$(node -e 'const fs=require("fs"); console.log(JSON.parse(fs.readFileSync("packaging/version.json","utf8")).channel);')
+          TAG=$(node -e 'const fs=require("fs"); const v=JSON.parse(fs.readFileSync("packaging/version.json","utf8")); console.log(v.tagPrefix + v.semver);')
+          {
+            echo "semver=${SEMVER}"
+            echo "jellyfin_version=${JELLYFIN_VERSION}"
+            echo "channel=${CHANNEL}"
+            echo "tag_name=${TAG}"
+          } >> "${GITHUB_OUTPUT}"
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
-          git checkout -B "${BRANCH}"
-
-          git add manifest.json Directory.Build.props build.yaml web-src/package.json web-src/package-lock.json
-          if git diff --cached --quiet; then
-            echo "No release metadata changes to publish." >&2
+      - name: Build, Test & Publish Jellyfin.Plugin.JellyChatCalls.dll
+        run: |
+          dotnet test Jellyfin.Plugin.JellyChat.sln -c Release \
+            -p:Version="${{ steps.meta.outputs.jellyfin_version }}" \
+            -p:AssemblyVersion="${{ steps.meta.outputs.jellyfin_version }}" \
+            -p:FileVersion="${{ steps.meta.outputs.jellyfin_version }}"
+          dotnet publish Jellyfin.Plugin.JellyChat/Jellyfin.Plugin.JellyChat.csproj -c Release \
+            -p:Version="${{ steps.meta.outputs.jellyfin_version }}" \
+            -p:AssemblyVersion="${{ steps.meta.outputs.jellyfin_version }}" \
+            -p:FileVersion="${{ steps.meta.outputs.jellyfin_version }}" \
+            -o out/calls-publish
+          if [[ ! -f "out/calls-publish/Jellyfin.Plugin.JellyChatCalls.dll" ]]; then
+            echo "::error::Expected compiled assembly out/calls-publish/Jellyfin.Plugin.JellyChatCalls.dll was not produced."
+            exit 1
+          fi
+          OTHER_PLUGIN_DLLS=$(find out/calls-publish -maxdepth 1 -name 'Jellyfin.Plugin.*.dll' ! -name 'Jellyfin.Plugin.JellyChatCalls.dll')
+          if [[ -n "${OTHER_PLUGIN_DLLS}" ]]; then
+            echo "::error::Unexpected plugin DLL(s) in publish output: ${OTHER_PLUGIN_DLLS}"
             exit 1
           fi
 
-          git commit -m "${TITLE}"
-          git push --force-with-lease origin "${BRANCH}"
-          echo "RELEASE_BRANCH=${BRANCH}" >> "${GITHUB_ENV}"
-          echo "RELEASE_COMMIT=$(git rev-parse HEAD)" >> "${GITHUB_ENV}"
-          echo "RELEASE_TITLE=${TITLE}" >> "${GITHUB_ENV}"
+      - name: Package Deterministic Release Archive, Notices & Source Tarball
+        id: package
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || secrets.GITHUB_TOKEN }}
+          INPUT_CHANGELOG: ${{ inputs.changelog }}
+        run: |
+          COMMIT_EPOCH=$(git show -s --format=%ct "${GITHUB_SHA}")
+          COMMIT_ISO=$(git show -s --format=%cI "${GITHUB_SHA}")
+          export SOURCE_DATE_EPOCH="${COMMIT_EPOCH}"
+          NOTES_FLAG=()
+          if [[ -n "${INPUT_CHANGELOG}" ]]; then
+            NOTES_FLAG=(--notes "${INPUT_CHANGELOG}")
+          fi
+          RESULT=$(node packaging/scripts/package.mjs \
+            --publish-dir out/calls-publish \
+            --output-dir out/calls-dist \
+            --semver "${{ steps.meta.outputs.semver }}" \
+            --timestamp "${COMMIT_ISO}" \
+            --source-commit "${GITHUB_SHA}" \
+            --repo-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --require-pe-dll \
+            "${NOTES_FLAG[@]}")
+          echo "${RESULT}"
+          ZIP_NAME=$(printf '%s' "${RESULT}" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(d.zipName);')
+          ZIP_SHA256=$(printf '%s' "${RESULT}" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(d.sha256);')
+          ZIP_MD5=$(printf '%s' "${RESULT}" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(d.md5);')
+          git archive --format=tar.gz --prefix="jellychat-calls-${{ steps.meta.outputs.semver }}/" \
+            -o "out/calls-dist/jellychat-calls-${{ steps.meta.outputs.semver }}-source.tar.gz" "${GITHUB_SHA}"
+          (
+            cd out/calls-dist
+            sha256sum "jellychat-calls-${{ steps.meta.outputs.semver }}-source.tar.gz" > "jellychat-calls-${{ steps.meta.outputs.semver }}-source.tar.gz.sha256"
+          )
+          {
+            echo "zip_name=${ZIP_NAME}"
+            echo "zip_sha256=${ZIP_SHA256}"
+            echo "zip_md5=${ZIP_MD5}"
+          } >> "${GITHUB_OUTPUT}"
 
-      - name: Write release notes
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          CHANGELOG_INPUT: ${{ inputs.changelog }}
-          PRERELEASE_INPUT: ${{ inputs.prerelease }}
+      - name: Upload Byte-Tested Release Artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          script: |
-            const fs = require('fs');
-            const { buildReleaseNotes, collectPulls } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/release-notes.mjs`);
-            const { owner, repo } = context.repo;
-            const stable = process.env.PRERELEASE_INPUT !== 'true';
-            const releases = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
-            const previous = releases.find(release => !release.draft && (!stable || !release.prerelease));
-            const pulls = previous ? await collectPulls({ github, owner, repo, base: previous.tag_name, head: process.env.RELEASE_COMMIT }) : [];
-            const compareUrl = previous ? `https://github.com/${owner}/${repo}/compare/${previous.tag_name}...${process.env.TAG_NAME}` : '';
-            fs.writeFileSync('/tmp/jellychat-release-notes.md', buildReleaseNotes({ summary: process.env.CHANGELOG_INPUT, pulls, compareUrl }));
+          name: calls-release-${{ steps.meta.outputs.semver }}
+          path: out/calls-dist/**
+          retention-days: 14
+          if-no-files-found: error
 
-      - name: Create draft release
+  publish:
+    name: "Attest & Publish Approved Release"
+    needs:
+      - preflight
+      - guarded-build
+    runs-on: ubuntu-latest
+    if: >-
+      needs.preflight.outputs.release_enabled == 'true' &&
+      needs.preflight.outputs.publish_enabled == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      github.ref_protected == true &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.publish_release == true) ||
+        (github.event_name == 'push' && needs.guarded-build.outputs.release_id != '')
+      )
+    environment: calls-release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      pull-requests: write
+    steps:
+      - name: Checkout Exact Triggering Commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - name: Download Byte-Tested Release Artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: calls-release-${{ needs.guarded-build.outputs.semver }}
+          path: out/calls-dist
+
+      - name: Verify Downloaded Artifact Digests & Source Provenance
+        run: |
+          (
+            cd out/calls-dist
+            sha256sum -c "${{ needs.guarded-build.outputs.zip_name }}.sha256"
+            sha256sum -c "jellychat-calls-${{ needs.guarded-build.outputs.semver }}-source.tar.gz.sha256"
+          )
+          ACTUAL_SHA256=$(sha256sum "out/calls-dist/${{ needs.guarded-build.outputs.zip_name }}" | awk '{print $1}')
+          if [[ "${ACTUAL_SHA256}" != "${{ needs.guarded-build.outputs.zip_sha256 }}" ]]; then
+            echo "::error::Downloaded artifact SHA-256 mismatch."
+            exit 1
+          fi
+          node -e '
+            const fs = require("fs");
+            const map = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (map.sourceCommit !== process.env.GITHUB_SHA) {
+              throw new Error("sourceCommit " + map.sourceCommit + " != " + process.env.GITHUB_SHA);
+            }
+          ' "out/calls-dist/Jellyfin.Plugin.JellyChatCalls_${{ needs.guarded-build.outputs.semver }}.source-map.json"
+
+      - name: Attest Build Provenance
+        if: vars.CALLS_ATTESTATIONS_ENABLED != 'false'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            out/calls-dist/Jellyfin.Plugin.JellyChatCalls_${{ needs.guarded-build.outputs.semver }}.zip
+            out/calls-dist/Jellyfin.Plugin.JellyChatCalls_${{ needs.guarded-build.outputs.semver }}.zip.sha256
+            out/calls-dist/jellychat-calls-${{ needs.guarded-build.outputs.semver }}-source.tar.gz
+
+      - name: Upload Assets to Draft Release & Publish Approved Tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PRERELEASE_INPUT: ${{ inputs.prerelease }}
+          TAG_NAME: ${{ needs.guarded-build.outputs.tag_name }}
+          SEMVER: ${{ needs.guarded-build.outputs.semver }}
         run: |
-          FLAGS=(--draft)
-          if [[ "${PRERELEASE_INPUT}" == "true" ]]; then
-            FLAGS+=(--prerelease)
+          if ! gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create "${TAG_NAME}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
+              --title "${TAG_NAME}" \
+              --draft
           fi
-          gh release create "${TAG_NAME}" "artifacts/${ASSET_NAME}" \
-            --target "${RELEASE_COMMIT}" \
-            --title "${TAG_NAME}" \
-            --notes-file /tmp/jellychat-release-notes.md \
-            "${FLAGS[@]}"
+          gh release upload "${TAG_NAME}" \
+            "out/calls-dist/Jellyfin.Plugin.JellyChatCalls_${SEMVER}.zip" \
+            "out/calls-dist/Jellyfin.Plugin.JellyChatCalls_${SEMVER}.zip.sha256" \
+            "out/calls-dist/Jellyfin.Plugin.JellyChatCalls_${SEMVER}.zip.md5" \
+            "out/calls-dist/Jellyfin.Plugin.JellyChatCalls_${SEMVER}.source-map.json" \
+            "out/calls-dist/jellychat-calls-${SEMVER}-source.tar.gz" \
+            "out/calls-dist/jellychat-calls-${SEMVER}-source.tar.gz.sha256" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --clobber
+          gh release edit "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" --draft=false
 
-      - name: Create release metadata pull request
+      - name: Update Public Catalog Behind Approved Release PR (Opt-In Only)
+        if: needs.preflight.outputs.catalog_pr_enabled == 'true' && (github.event_name != 'workflow_dispatch' || inputs.update_catalog == true)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SEMVER: ${{ needs.guarded-build.outputs.semver }}
+          JELLYFIN_VERSION: ${{ needs.guarded-build.outputs.jellyfin_version }}
+          CHANNEL: ${{ needs.guarded-build.outputs.channel }}
+          TAG_NAME: ${{ needs.guarded-build.outputs.tag_name }}
+          ZIP_NAME: ${{ needs.guarded-build.outputs.zip_name }}
+          INPUT_CHANGELOG: ${{ inputs.changelog }}
         run: |
-          BODY_FILE="/tmp/jellychat-release-pr-body.md"
-
-          cat > "${BODY_FILE}" <<EOF
-          ## Summary
-          - Add/update JellyChat ${PLUGIN_VERSION} plugin metadata
-          - Point manifest to the ${RELEASE_VERSION} release asset
-          - Use checksum ${CHECKSUM}
-
-          ## Validation
-          - Release workflow built and tested the plugin on GitHub Actions
-          - Release workflow created Jellyfin.Plugin.JellyChat_${RELEASE_VERSION}.zip
-          - Release workflow computed checksum ${CHECKSUM}
-          - Release workflow updated manifest.json and all version metadata
-          EOF
-
-          PR_NUMBER=$(gh pr list \
-            --repo "${{ github.repository }}" \
-            --head "${RELEASE_BRANCH}" \
+          IS_DRAFT=$(gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq '.isDraft')
+          if [[ "${IS_DRAFT}" != "false" ]]; then
+            echo "::error::Refusing catalog update: release ${TAG_NAME} is not published."
+            exit 1
+          fi
+          NOTES_FLAG=()
+          if [[ -n "${INPUT_CHANGELOG}" ]]; then
+            NOTES_FLAG=(--notes "${INPUT_CHANGELOG}")
+          fi
+          node packaging/scripts/version.mjs sync --semver "${SEMVER}" "${NOTES_FLAG[@]}"
+          node packaging/scripts/catalog.mjs add \
+            --catalog "catalog/${CHANNEL}/manifest.json" \
+            --channel "${CHANNEL}" \
+            --zip "out/calls-dist/${ZIP_NAME}" \
+            --sha256 "out/calls-dist/${ZIP_NAME}.sha256" \
+            --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG_NAME}/${ZIP_NAME}" \
+            --semver "${SEMVER}" \
+            "${NOTES_FLAG[@]}"
+          if [[ "${CHANNEL}" == "stable" ]]; then
+            node packaging/scripts/catalog.mjs add \
+              --catalog "manifest.json" \
+              --channel "stable" \
+              --zip "out/calls-dist/${ZIP_NAME}" \
+              --sha256 "out/calls-dist/${ZIP_NAME}.sha256" \
+              --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG_NAME}/${ZIP_NAME}" \
+              --semver "${SEMVER}" \
+              "${NOTES_FLAG[@]}"
+          fi
+          BRANCH="automation/calls-catalog-${JELLYFIN_VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "${BRANCH}"
+          git add "catalog/${CHANNEL}/manifest.json" manifest.json Directory.Build.props build.yaml packaging/version.json packaging/version.props .release-please-manifest.json
+          git commit -m "release(calls): publish ${CHANNEL} catalog for ${JELLYFIN_VERSION}"
+          AUTH_B64=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)
+          git -c "http.extraheader=AUTHORIZATION: basic ${AUTH_B64}" push --force-with-lease origin "${BRANCH}"
+          gh pr create \
+            --repo "${GITHUB_REPOSITORY}" \
             --base main \
-            --state open \
-            --json number \
-            --jq '.[0].number // ""')
-
-          if [ -n "${PR_NUMBER}" ]; then
-            gh pr edit "${PR_NUMBER}" \
-              --repo "${{ github.repository }}" \
-              --title "${RELEASE_TITLE}" \
-              --body-file "${BODY_FILE}"
-            echo "Updated existing release metadata PR #${PR_NUMBER}."
-          else
-            gh pr create \
-              --repo "${{ github.repository }}" \
-              --base main \
-              --head "${RELEASE_BRANCH}" \
-              --title "${RELEASE_TITLE}" \
-              --body-file "${BODY_FILE}"
-          fi
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || secrets.GITHUB_TOKEN }}
-
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "${TAG_NAME}" --draft=false
+            --head "${BRANCH}" \
+            --title "release(calls): update ${CHANNEL} catalog for ${JELLYFIN_VERSION}" \
+            --body "Publishes catalog entry for approved release ${TAG_NAME} (${ZIP_NAME})."

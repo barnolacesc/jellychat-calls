@@ -1,0 +1,74 @@
+name: "📦 Calls Packaging & Catalog Checks"
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "packaging/**"
+      - "catalog/**"
+      - "Directory.Build.props"
+      - "build.yaml"
+      - "manifest.json"
+      - "ATTRIBUTION.md"
+      - "THIRD_PARTY_NOTICES.md"
+      - "licenses/**"
+      - "release-please-config.json"
+      - ".release-please-manifest.json"
+      - ".github/workflows/release.yaml"
+      - ".github/workflows/calls-packaging-check.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "packaging/**"
+      - "catalog/**"
+      - "Directory.Build.props"
+      - "build.yaml"
+      - "manifest.json"
+      - "ATTRIBUTION.md"
+      - "THIRD_PARTY_NOTICES.md"
+      - "licenses/**"
+      - "release-please-config.json"
+      - ".release-please-manifest.json"
+      - ".github/workflows/release.yaml"
+      - ".github/workflows/calls-packaging-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify-packaging:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Exact Commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web-src/package-lock.json
+
+      - name: Verify Prebuilt Frontend Assets
+        run: |
+          npm --prefix web-src ci
+          npm --prefix web-src test
+          npm --prefix web-src run build
+          git diff --exit-code -- Jellyfin.Plugin.JellyChat/Web/
+
+      - name: Verify Version Sync, Legal Notices & Catalogs
+        run: |
+          node packaging/scripts/version.mjs verify
+          node packaging/scripts/catalog.mjs validate --catalog catalog/stable/manifest.json --channel stable
+          node packaging/scripts/catalog.mjs validate --catalog catalog/preview/manifest.json --channel preview
+          node packaging/scripts/catalog.mjs validate --catalog manifest.json --channel stable
+
+      - name: Run Packaging, Security & Lifecycle Tests
+        run: node --test packaging/tests/*.test.mjs

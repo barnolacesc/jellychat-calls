@@ -1,17 +1,17 @@
 ---
-name: "JellyChat"
-guid: "a69744cc-2281-48bf-adef-8e451a16ff71"
-version: "3.0.0.0"
+name: "JellyChat Calls"
+guid: "8cad27a9-36a6-4fa4-82a9-95a77ecf9ee8"
+version: "0.0.0.10000"
 targetAbi: "12.0.0.0"
 framework: "net10.0"
-overview: "Chat for Jellyfin SyncPlay watch parties."
+overview: "Voice and video calls for Jellyfin SyncPlay watch parties."
 description: >
-  Adds chat to Jellyfin web clients for SyncPlay sessions using a
-  plugin-owned in-memory event stream. It does not use Jellyfin toast chat
-  transport, an external WebSocket server, or additional network ports.
+  Adds peer-assisted audio and video calls to Jellyfin Web clients for
+  SyncPlay sessions inside the Jellyfin plugin host without requiring a
+  separate chat or media server.
 category: "General"
-owner: "itsmeares"
+owner: "jellychat-calls"
 artifacts:
-- "Jellyfin.Plugin.JellyChat.dll"
+- "Jellyfin.Plugin.JellyChatCalls.dll"
 changelog: >
-  JellyChat 3.0 is a full rewrite of the chat panel. New Violet and Glass themes plus an admin Custom theme, docked or floating layouts, a phone bottom sheet, emoji search with favorites, and per-user settings saved on your Jellyfin account. Chat now uses one long-poll request instead of polling every 850 ms. Requires Jellyfin 12. Custom CSS written for 2.x class names needs updating.
+  Initial JellyChat Calls packaging baseline. Catalog entries are published only from tested release builds.
