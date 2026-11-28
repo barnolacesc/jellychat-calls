@@ -4,7 +4,7 @@
 
 Define the mandatory privacy, identity, licensing, build/CI, local HTTPS catalog, and physical-pilot release gates required before `jellychat-video` (`Jellyfin.Plugin.JellyChatCalls.dll`) may be publicly distributed, while preserving the canonical session security behavior in `openspec/specs/jellychat-security/spec.md`.
 
-## Requirements
+## ADDED Requirements
 
 ### Requirement: Self-contained read-only lab and archive hygiene
 

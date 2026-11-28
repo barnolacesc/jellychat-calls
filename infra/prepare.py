@@ -9,8 +9,18 @@ import sys
 
 
 def verify_compose_isolation(compose_doc: dict, repo_root: Path, state_dir: Path) -> None:
-    resolved_repo = repo_root.resolve()
-    resolved_state = state_dir.resolve()
+    project_name = compose_doc.get("name") or ""
+    if project_name == "jellychat-video-dev":
+        raise SystemExit("Refusing legacy Compose project name 'jellychat-video-dev'.")
+
+    resolved_repo = Path(os.path.realpath(repo_root))
+    resolved_local = Path(os.path.realpath(resolved_repo / ".local"))
+    resolved_state = Path(os.path.realpath(state_dir))
+    if resolved_state != resolved_local and resolved_local not in resolved_state.parents:
+        raise SystemExit(
+            f"Refusing JELLYCHAT_LAB_STATE={resolved_state}; it must resolve within {resolved_local}."
+        )
+
     services = compose_doc.get("services") or {}
     for svc_name, service in services.items():
         for port in service.get("ports") or []:
@@ -23,7 +33,7 @@ def verify_compose_isolation(compose_doc: dict, repo_root: Path, state_dir: Path
                     )
         for vol in service.get("volumes") or []:
             if isinstance(vol, dict) and vol.get("type") == "bind":
-                source = Path(vol["source"]).resolve()
+                source = Path(os.path.realpath(vol["source"]))
                 if not (source == resolved_repo or resolved_repo in source.parents
                         or source == resolved_state or resolved_state in source.parents):
                     raise SystemExit(
@@ -31,16 +41,18 @@ def verify_compose_isolation(compose_doc: dict, repo_root: Path, state_dir: Path
                     )
 
 
-repo_root = Path.cwd().resolve()
-state_dir = Path(os.environ.get("JELLYCHAT_LAB_STATE", ".local"))
-if not state_dir.is_absolute():
-    state_dir = (repo_root / state_dir).resolve()
+repo_root = Path(os.path.realpath(Path.cwd()))
+raw_state = Path(os.environ.get("JELLYCHAT_LAB_STATE", ".local"))
+state_dir = Path(os.path.realpath(raw_state if raw_state.is_absolute() else (repo_root / raw_state)))
 
 compose_doc = json.load(sys.stdin)
 verify_compose_isolation(compose_doc, repo_root, state_dir)
 
 if "--check-only" in sys.argv[1:]:
-    print(f"Verified loopback-only ports and isolated mounts for state dir {state_dir}.")
+    print(
+        f"Verified project {compose_doc.get('name')}, loopback-only ports, "
+        f"and isolated state dir {state_dir}."
+    )
     raise SystemExit(0)
 
 settings = compose_doc["services"]["coturn"]["environment"]

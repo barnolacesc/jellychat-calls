@@ -1,4 +1,4 @@
-name: jellychat-video-dev
+name: jellychat-calls-dev
 
 services:
   jellyfin:
@@ -93,7 +93,7 @@ services:
   calls-browser:
     profiles: [test]
     build: ../tests/browser
-    image: "${LAB_BROWSER_IMAGE:-jellychat-video-lab-browser:local}"
+    image: "${LAB_BROWSER_IMAGE:-jellychat-calls-lab-browser:local}"
     entrypoint: ["/bin/sh", "/lab-src/run.sh"]
     init: true
     shm_size: 512m

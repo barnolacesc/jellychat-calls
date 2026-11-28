@@ -5,15 +5,61 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 export LAB_UID="$(id -u)" LAB_GID="$(id -g)"
 
-state_dir_raw="${JELLYCHAT_LAB_STATE:-$root/.local}"
-mkdir -p "$state_dir_raw"
-chmod 700 "$state_dir_raw"
-state_dir=$(CDPATH='' cd -- "$state_dir_raw" && pwd)
+project_name="${COMPOSE_PROJECT_NAME:-jellychat-calls-dev}"
+case "$project_name" in
+  jellychat-video-dev)
+    echo "Refusing legacy Compose project name '$project_name'; use jellychat-calls-dev or a distinct disposable project name." >&2
+    exit 1
+    ;;
+esac
+export COMPOSE_PROJECT_NAME="$project_name"
+
+local_root=$(python3 - "$root/.local" <<'PY'
+import os
+import sys
+
+print(os.path.realpath(sys.argv[1]))
+PY
+)
+state_dir_raw="${JELLYCHAT_LAB_STATE:-$local_root}"
+state_dir=$(python3 - "$local_root" "$state_dir_raw" <<'PY'
+import os
+import sys
+from pathlib import Path
+
+local_root = Path(os.path.realpath(sys.argv[1]))
+raw = Path(sys.argv[2])
+candidate = raw if raw.is_absolute() else (Path.cwd() / raw)
+resolved = Path(os.path.realpath(candidate))
+if resolved != local_root and local_root not in resolved.parents:
+    raise SystemExit(
+        f"Refusing JELLYCHAT_LAB_STATE={resolved}; it must resolve within {local_root}."
+    )
+print(resolved)
+PY
+)
+
+mkdir -p "$state_dir"
+chmod 700 "$state_dir"
 export LAB_STATE_DIR="$state_dir"
 export JELLYCHAT_LAB_STATE="$state_dir"
 
-project_name="${COMPOSE_PROJECT_NAME:-jellychat-video-dev}"
-export COMPOSE_PROJECT_NAME="$project_name"
+safe_rm_rf() {
+  target=$1
+  case "$target" in
+    "$local_root"/*)
+      if [ -z "$target" ] || [ "$target" = "$local_root" ] || [ "$target" = "$state_dir" ]; then
+        echo "Refusing destructive removal of '$target'." >&2
+        exit 1
+      fi
+      rm -rf -- "$target"
+      ;;
+    *)
+      echo "Refusing removal outside $local_root: '$target'." >&2
+      exit 1
+      ;;
+  esac
+}
 
 compose() {
   conf="${LAB_ENV_FILE:-.env.example}"
@@ -36,7 +82,8 @@ prepare() {
 }
 
 build() {
-  rm -rf "$state_dir/build/web" "$state_dir/build/plugin"
+  safe_rm_rf "$state_dir/build/web"
+  safe_rm_rf "$state_dir/build/plugin"
   mkdir -p "$state_dir/build/web" "$state_dir/build/plugin"
   compose run --rm --no-deps web-build "$1"
   # The SDK needs a real non-root container account. Export its publish output
@@ -69,7 +116,8 @@ install_plugin_into() {
     Jellyfin.Plugin.JellyChatCalls.dll) target_name=JellyChatCalls ;;
     *) target_name=JellyChat ;;
   esac
-  rm -rf "$plugins_root/JellyChat" "$plugins_root/JellyChatCalls"
+  safe_rm_rf "$plugins_root/JellyChat"
+  safe_rm_rf "$plugins_root/JellyChatCalls"
   mkdir -p "$plugins_root/$target_name"
   cp -R "$state_dir/build/plugin/." "$plugins_root/$target_name/"
 }
@@ -161,7 +209,7 @@ case "${1:-help}" in
       -e JELLYFIN_Serilog__MinimumLevel__Override__Emby.Server.Implementations.Session.SessionManager=Warning \
       -v "$abi_state/config:/config" -v "$abi_state/cache:/cache" \
       jellyfin/jellyfin:12.0@sha256:baba630419915985442f315f08b0cf46d9f4c8a0cc4bd38e94a6d35751dd5ef5)
-    trap 'docker stop "$container" >/dev/null 2>&1 || true; rm -rf "$abi_state"' 0
+    trap 'docker stop "$container" >/dev/null 2>&1 || true; safe_rm_rf "$abi_state"' 0
     endpoint=$(docker port "$container" 8096/tcp | head -n 1)
     export JELLYCHAT_LAB_STATE="$abi_state" JELLYCHAT_LAB_VERSION=12.0.0
     for check in seed smoke security; do
