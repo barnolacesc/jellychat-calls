@@ -1,0 +1,12 @@
+schema: spec-driven
+context: |
+  JellyChat for Jellyfin 12.x. Reuse Jellyfin Web, authentication, SyncPlay, and direct media streams.
+  Two Web users on different networks are the MVP. Optional browser-native WebRTC and self-hosted
+  Coturn carry camera and mic media independently of any movie. Keep chat working without Coturn.
+  Keep each phase in a separately reviewed change. Phase 1 established the verified Jellyfin session
+  boundary. Phase 2 verified the lab call. Phase 3 requires its own approval before implementation.
+rules:
+  proposal:
+    - Name the evidence, affected trust boundary, compatibility effects, and non-goals.
+  tasks:
+    - Include regression tests and a rollback plan.

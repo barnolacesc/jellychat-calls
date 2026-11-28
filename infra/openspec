@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+if [ ! -x infra/openspec-cli/node_modules/.bin/openspec ]; then
+  mkdir -p .local/npm-cache
+  npm_config_cache="$root/.local/npm-cache" npm ci --prefix infra/openspec-cli --ignore-scripts --no-fund
+fi
+mkdir -p .local/openspec-config
+# Keep OpenSpec's user-scoped state inside this workspace.
+env XDG_CONFIG_HOME="$root/.local/openspec-config" OPENSPEC_TELEMETRY=0 infra/openspec-cli/node_modules/.bin/openspec "$@"

@@ -1,0 +1,119 @@
+1
+00:00:00,250 --> 00:00:05,000
+[Synthetic Lab Subtitle 01] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:00-00:05)
+
+2
+00:00:05,000 --> 00:00:10,000
+[Synthetic Lab Subtitle 02] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:05-00:10)
+
+3
+00:00:10,000 --> 00:00:15,000
+[Synthetic Lab Subtitle 03] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:10-00:15)
+
+4
+00:00:15,000 --> 00:00:20,000
+[Synthetic Lab Subtitle 04] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:15-00:20)
+
+5
+00:00:20,000 --> 00:00:25,000
+[Synthetic Lab Subtitle 05] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:20-00:25)
+
+6
+00:00:25,000 --> 00:00:30,000
+[Synthetic Lab Subtitle 06] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:25-00:30)
+
+7
+00:00:30,000 --> 00:00:35,000
+[Synthetic Lab Subtitle 07] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:30-00:35)
+
+8
+00:00:35,000 --> 00:00:40,000
+[Synthetic Lab Subtitle 08] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:35-00:40)
+
+9
+00:00:40,000 --> 00:00:45,000
+[Synthetic Lab Subtitle 09] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:40-00:45)
+
+10
+00:00:45,000 --> 00:00:50,000
+[Synthetic Lab Subtitle 10] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:45-00:50)
+
+11
+00:00:50,000 --> 00:00:55,000
+[Synthetic Lab Subtitle 11] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:50-00:55)
+
+12
+00:00:55,000 --> 00:01:00,000
+[Synthetic Lab Subtitle 12] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (00:55-01:00)
+
+13
+00:01:00,000 --> 00:01:05,000
+[Synthetic Lab Subtitle 13] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:00-01:05)
+
+14
+00:01:05,000 --> 00:01:10,000
+[Synthetic Lab Subtitle 14] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:05-01:10)
+
+15
+00:01:10,000 --> 00:01:15,000
+[Synthetic Lab Subtitle 15] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:10-01:15)
+
+16
+00:01:15,000 --> 00:01:20,000
+[Synthetic Lab Subtitle 16] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:15-01:20)
+
+17
+00:01:20,000 --> 00:01:25,000
+[Synthetic Lab Subtitle 17] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:20-01:25)
+
+18
+00:01:25,000 --> 00:01:30,000
+[Synthetic Lab Subtitle 18] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:25-01:30)
+
+19
+00:01:30,000 --> 00:01:35,000
+[Synthetic Lab Subtitle 19] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:30-01:35)
+
+20
+00:01:35,000 --> 00:01:40,000
+[Synthetic Lab Subtitle 20] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:35-01:40)
+
+21
+00:01:40,000 --> 00:01:45,000
+[Synthetic Lab Subtitle 21] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:40-01:45)
+
+22
+00:01:45,000 --> 00:01:50,000
+[Synthetic Lab Subtitle 22] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:45-01:50)
+
+23
+00:01:50,000 --> 00:01:55,000
+[Synthetic Lab Subtitle 23] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:50-01:55)
+
+24
+00:01:55,000 --> 00:01:59,500
+[Synthetic Lab Subtitle 24] JellyChat test playback cue
+Line two: verifying active two-line subtitle clearance (01:55-01:59)

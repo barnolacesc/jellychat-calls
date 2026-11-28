@@ -1,0 +1,9 @@
+{
+  admin off
+  auto_https disable_redirects
+}
+
+https://:8443 {
+  tls /lab/server.crt /lab/server.key
+  reverse_proxy jellyfin:8096
+}

@@ -1,0 +1,188 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+export LAB_UID="$(id -u)" LAB_GID="$(id -g)"
+
+state_dir_raw="${JELLYCHAT_LAB_STATE:-$root/.local}"
+mkdir -p "$state_dir_raw"
+chmod 700 "$state_dir_raw"
+state_dir=$(CDPATH='' cd -- "$state_dir_raw" && pwd)
+export LAB_STATE_DIR="$state_dir"
+export JELLYCHAT_LAB_STATE="$state_dir"
+
+project_name="${COMPOSE_PROJECT_NAME:-jellychat-video-dev}"
+export COMPOSE_PROJECT_NAME="$project_name"
+
+compose() {
+  conf="${LAB_ENV_FILE:-.env.example}"
+  if [ -z "${LAB_ENV_FILE:-}" ] && [ -f .env ]; then
+    conf=.env
+  fi
+  docker compose --env-file "$conf" -p "$COMPOSE_PROJECT_NAME" -f infra/compose.yaml "$@"
+}
+
+check_isolation() {
+  compose config --format json | python3 infra/prepare.py --check-only
+}
+
+prepare() {
+  mkdir -p "$state_dir/build/web" "$state_dir/build/plugin" \
+    "$state_dir/jellyfin-config" "$state_dir/jellyfin-cache" "$state_dir/media"
+  umask 077
+  # Read resolved values from Compose, without treating a dotenv file as shell code.
+  compose config --format json | python3 infra/prepare.py
+}
+
+build() {
+  rm -rf "$state_dir/build/web" "$state_dir/build/plugin"
+  mkdir -p "$state_dir/build/web" "$state_dir/build/plugin"
+  compose run --rm --no-deps web-build "$1"
+  # The SDK needs a real non-root container account. Export its publish output
+  # so the host, rather than that container UID, owns the staged plugin.
+  archive=$(mktemp "$state_dir/build/plugin.XXXXXX")
+  trap 'rm -f "$archive"' 0
+  compose run --rm --no-deps -T dotnet-build "$1" > "$archive"
+  tar -xf "$archive" -C "$state_dir/build/plugin"
+  rm -f "$archive"
+  trap - 0
+}
+
+resolve_plugin_dll() {
+  if [ -f "$state_dir/build/plugin/Jellyfin.Plugin.JellyChatCalls.dll" ]; then
+    printf '%s\n' "Jellyfin.Plugin.JellyChatCalls.dll"
+  elif [ -f "$state_dir/build/plugin/Jellyfin.Plugin.JellyChat.dll" ]; then
+    printf '%s\n' "Jellyfin.Plugin.JellyChat.dll"
+  else
+    return 1
+  fi
+}
+
+install_plugin_into() {
+  plugins_root=$1
+  dll=$(resolve_plugin_dll) || {
+    echo "Missing built plugin DLL in $state_dir/build/plugin (expected Jellyfin.Plugin.JellyChatCalls.dll)." >&2
+    return 1
+  }
+  case "$dll" in
+    Jellyfin.Plugin.JellyChatCalls.dll) target_name=JellyChatCalls ;;
+    *) target_name=JellyChat ;;
+  esac
+  rm -rf "$plugins_root/JellyChat" "$plugins_root/JellyChatCalls"
+  mkdir -p "$plugins_root/$target_name"
+  cp -R "$state_dir/build/plugin/." "$plugins_root/$target_name/"
+}
+
+install_plugin() {
+  install_plugin_into "$state_dir/jellyfin-config/plugins"
+}
+
+lab_check() {
+  compose exec -T jellyfin /bin/true
+  endpoint=$(compose port jellyfin 8096 | head -n 1)
+  printf "%s\n" "$endpoint" | python3 tests/smoke.py "$1"
+}
+
+turn_check() {
+  endpoint=$(compose port coturn 3478 --protocol udp | head -n 1)
+  printf "%s\n" "$endpoint" | python3 tests/stun.py
+}
+
+ensure_subtitle_fixture() {
+  sub_src=tests/browser/fixtures/JellyChat-Lab.en.default.srt
+  sub_target="$state_dir/media/JellyChat-Lab.en.default.srt"
+  test -s "$sub_src"
+  mkdir -p "$state_dir/media"
+  if [ -s "$sub_target" ] && cmp -s "$sub_src" "$sub_target"; then
+    return 0
+  fi
+  sub_tmp=$(mktemp "$state_dir/media/subtitle.XXXXXX")
+  if cp "$sub_src" "$sub_tmp" && chmod 644 "$sub_tmp" && mv "$sub_tmp" "$sub_target"; then
+    echo "Provisioned the synthetic subtitle fixture at $sub_target."
+    return 0
+  fi
+  rm -f "$sub_tmp"
+  return 1
+}
+
+make_fixture() {
+  mkdir -p "$state_dir/media"
+  target="$state_dir/media/JellyChat-Lab.mp4"
+  sample=$(mktemp "$state_dir/media/fixture.XXXXXX")
+  trap 'rm -f "$sample"' 0
+  compose exec -T jellyfin /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -loglevel error \
+    -f lavfi -i testsrc2=size=480x270:rate=24 -f lavfi -i sine=frequency=440 \
+    -t 120 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac \
+    -movflags empty_moov+frag_keyframe -f mp4 pipe:1 > "$sample"
+  mv "$sample" "$target"
+  trap - 0
+  echo "Created the synthetic playback clip at $target."
+  ensure_subtitle_fixture
+}
+
+case "${1:-help}" in
+  check)
+    check_isolation
+    echo "Compose project: $COMPOSE_PROJECT_NAME"
+    echo "State directory: $state_dir"
+    ;;
+  build) build build ;;
+  test) build test ;;
+  start)
+    prepare
+    if ! resolve_plugin_dll >/dev/null 2>&1; then build build; fi
+    if [ -z "$(compose ps --status running -q jellyfin)" ]; then install_plugin; fi
+    compose up -d jellyfin coturn jellyfin-https
+    lab_check seed
+    turn_check
+    ;;
+  update)
+    build build
+    if [ -n "$(compose ps --status running -q jellyfin)" ]; then
+      compose stop jellyfin
+      install_plugin
+      compose up -d jellyfin
+      lab_check seed
+    else
+      install_plugin
+    fi
+    ;;
+  smoke) lab_check smoke ;;
+  security) lab_check security ;;
+  verify-abi)
+    prepare
+    if ! resolve_plugin_dll >/dev/null 2>&1; then build build; fi
+    abi_state=$(mktemp -d "$state_dir/abi12.XXXXXX")
+    mkdir -p "$abi_state/config/plugins" "$abi_state/cache"
+    install_plugin_into "$abi_state/config/plugins"
+    container=$(docker run -d --rm --cap-drop=ALL --security-opt=no-new-privileges \
+      --memory=2g --user "$LAB_UID:$LAB_GID" -p 127.0.0.1::8096 \
+      -e JELLYFIN_Serilog__MinimumLevel__Override__Emby.Server.Implementations.Session.SessionManager=Warning \
+      -v "$abi_state/config:/config" -v "$abi_state/cache:/cache" \
+      jellyfin/jellyfin:12.0@sha256:baba630419915985442f315f08b0cf46d9f4c8a0cc4bd38e94a6d35751dd5ef5)
+    trap 'docker stop "$container" >/dev/null 2>&1 || true; rm -rf "$abi_state"' 0
+    endpoint=$(docker port "$container" 8096/tcp | head -n 1)
+    export JELLYCHAT_LAB_STATE="$abi_state" JELLYCHAT_LAB_VERSION=12.0.0
+    for check in seed smoke security; do
+      printf "%s\n" "$endpoint" | python3 tests/smoke.py "$check"
+    done
+    ;;
+  turn-check) turn_check ;;
+  calls-browser)
+    test -s "$state_dir/media/JellyChat-Lab.mp4" || make_fixture
+    ensure_subtitle_fixture
+    mkdir -p "$state_dir/screenshots"
+    chmod 777 "$state_dir/screenshots"
+    compose run --rm --no-deps --build -T calls-browser
+    ;;
+  fixture) make_fixture ;;
+  stop) compose down ;;
+  destroy) compose down -v --remove-orphans ;;
+  status) compose ps ;;
+  logs) compose logs jellyfin coturn ;;
+  *)
+    echo "Usage: infra/dev {check|start|stop|destroy|status|build|test|update|smoke|security|verify-abi|turn-check|calls-browser|fixture|logs}"
+    exit 2
+    ;;
+esac

@@ -1,0 +1,93 @@
+#!/bin/sh
+set -eu
+
+tool=$1
+mode=$2
+source_copy=$(mktemp -d)
+trap 'rm -rf "$source_copy" /tmp/jellychat-source.tar /tmp/plugin' 0
+cd "$source_copy"
+
+# Avoid stale host restore/build artifacts and exclude local lab state and secrets.
+tar -C /source \
+  --exclude=.git \
+  --exclude=.local \
+  --exclude=.env \
+  --exclude=.env.local \
+  --exclude='.env.*.local' \
+  --exclude=node_modules \
+  --exclude=obj \
+  --exclude=bin \
+  --exclude=out \
+  --exclude=artifacts \
+  --exclude=screenshots \
+  --exclude=dist \
+  --exclude=.vs \
+  --exclude=.idea \
+  --exclude=.vscode \
+  --exclude='*.key' \
+  --exclude='*.pem' \
+  --exclude='*.pfx' \
+  --exclude='*.p12' \
+  --exclude=test-users.json \
+  --exclude=turn-secret \
+  --exclude=credentials.json \
+  -cf /tmp/jellychat-source.tar .
+tar -xf /tmp/jellychat-source.tar
+rm -f /tmp/jellychat-source.tar
+
+web_dir=Jellyfin.Plugin.JellyChat/Web
+if [ -d Jellyfin.Plugin.JellyChatCalls ] && [ ! -d Jellyfin.Plugin.JellyChat ]; then
+  web_dir=Jellyfin.Plugin.JellyChatCalls/Web
+fi
+
+case "$tool" in
+  web)
+    cd web-src
+    npm ci --ignore-scripts --no-audit --no-fund
+    if [ "$mode" = test ]; then
+      npm test
+      if [ -f ../scripts/release-notes.test.mjs ]; then
+        node --test ../scripts/release-notes.test.mjs
+      fi
+    fi
+    npm run build
+    cd ..
+    mkdir -p /output/web
+    for asset in jellychat.js jellychat.css; do
+      path=$web_dir/$asset
+      if [ "$mode" = test ]; then
+        cmp "$path" "/source/$path"
+      fi
+      cp "$path" "/output/web/$asset"
+    done
+    if [ "$mode" = test ]; then
+      echo "Both generated frontend assets match the source checkout."
+    fi
+    ;;
+  dotnet)
+    if [ -f Jellyfin.Plugin.JellyChatCalls/Jellyfin.Plugin.JellyChatCalls.csproj ]; then
+      csproj=Jellyfin.Plugin.JellyChatCalls/Jellyfin.Plugin.JellyChatCalls.csproj
+    else
+      csproj=Jellyfin.Plugin.JellyChat/Jellyfin.Plugin.JellyChat.csproj
+    fi
+    if [ -f Jellyfin.Plugin.JellyChatCalls.sln ]; then
+      sln=Jellyfin.Plugin.JellyChatCalls.sln
+    else
+      sln=Jellyfin.Plugin.JellyChat.sln
+    fi
+
+    mkdir -p "$web_dir"
+    cp /web-assets/jellychat.js /web-assets/jellychat.css "$web_dir/"
+    if [ "$mode" = test ]; then
+      dotnet test "$sln" -c Release -p:SkipWebBuild=true >&2
+    fi
+    rm -rf /tmp/plugin
+    dotnet publish "$csproj" -c Release -p:SkipWebBuild=true -o /tmp/plugin >&2
+    if [ ! -f /tmp/plugin/Jellyfin.Plugin.JellyChatCalls.dll ] && [ ! -f /tmp/plugin/Jellyfin.Plugin.JellyChat.dll ]; then
+      echo "Expected built plugin DLL in /tmp/plugin." >&2
+      exit 1
+    fi
+    tar -C /tmp/plugin -cf - .
+    ;;
+  *) exit 2 ;;
+esac
