@@ -1,52 +1,21 @@
-# Release Guide
+# Release guide
 
-**JellyChat Calls** uses an opt-in, gated release pipeline under the `calls-v` release namespace and standalone catalogs (`catalog/stable/manifest.json` and `catalog/preview/manifest.json`).
+The future public repository is [barnolacesc/jellychat-calls](https://github.com/barnolacesc/jellychat-calls). Publishing requires maintainer approval and the manual setup below. Catalog updates use separate [stable](../catalog/stable/manifest.json) and [preview](../catalog/preview/manifest.json) manifests.
 
-> [!IMPORTANT]
-> **No public release or external catalog is published yet.** Do not execute external release, catalog PR, or publication steps before candidate private approval and manual repository/environment setup are complete.
+## Version and changelog
 
-For exact packaging, checksum, and local lifecycle command details, see `packaging/README.md`.
+Release Please opens Conventional Commit version PRs. It updates `.release-please-manifest.json`, `packaging/version.json`, and `packaging/CHANGELOG.md`. The two SemVer values must match. For a release candidate, a reviewed commit can use a `Release-As: 0.1.0-rc.1` footer. To promote it, use a version PR for `0.1.0`. Approve Actions runs on automation-created PRs before merging.
 
-## Release Namespace & Four-Part Version Mapping
+CI verifies that committed .NET metadata is internally consistent and that any version delta moves forward. It derives the final four-part version in its workspace and verifies all generated metadata. For example, `calls-v0.1.0-rc.1` maps to `0.1.0.4001` in the preview catalog, then `calls-v0.1.0` maps to `0.1.0.10000` in the stable catalog.
 
-- **Tag namespace:** `calls-v` (for example `calls-v0.1.0-rc.1`, `calls-v0.1.0`).
-- **Four-part plugin version mapping:**
-  - Pre-release `rc.1` maps to `0.1.0.4001` (and subsequent RCs increment, e.g. `rc.2` -> `0.1.0.4002`).
-  - Stable `0.1.0` maps to `0.1.0.10000`.
-- **Standalone catalogs:**
-  - Stable channel: `catalog/stable/manifest.json`
-  - Preview / RC channel: `catalog/preview/manifest.json`
+## Build and publish
 
-## Workflow Opt-Ins & Approval Gates
+1. Set up the repository as described in [GitHub setup](github-setup.md). Protect `main` and `calls-v*` tags, enable GitHub Immutable releases, and restrict the `calls-release-please`, `calls-build`, and `calls-release` environments to protected `main` with required reviewers. Confirm that the approved release workflow can create new release tags.
+2. Add `CALLS_IMMUTABILITY_READ_TOKEN` to the protected `calls-release` environment. Use a repository-scoped token with **Administration: read**. Its only use is the read-only GitHub API check that Immutable releases are enabled. The publish step uses the workflow token.
+3. Enable `CALLS_RELEASE_ENABLED` to allow the Release Please and manual build jobs. Run the release workflow from protected `main` with publication disabled to review the ZIP, corresponding source, SHA-256, and catalog MD5. The workflow uses the merged version and changelog from the selected commit.
+4. After publication approval, enable `CALLS_PUBLISH_ENABLED`, dispatch with **Publish release** checked, and approve the protected environment. The workflow checks the peeled tag against the build commit, uploads only to a new draft, checks each uploaded digest, then checks GitHub’s immutability confirmation. Preview releases leave GitHub’s latest-stable selection intact.
+5. If approved, enable `CALLS_CATALOG_PR_ENABLED` and select **Update catalog** in the same dispatch. Merge the catalog PR after checks pass. Confirm the catalog URL, asset digest, compatible Jellyfin version, and corresponding-source download.
 
-Public release automation stays disabled unless explicitly enabled by repository opt-ins and protected branch/environment approvals:
+If an upload fails before publication, inspect the unpublished draft, delete it manually if safe, and retry from the same commit. A tag that points to another commit blocks publication. Publish a new version when a published release needs correction.
 
-- `CALLS_RELEASE_ENABLED` — enables the release workflow execution path.
-- `CALLS_PUBLISH_ENABLED` — enables publishing release artifacts.
-- `CALLS_CATALOG_PR_ENABLED` — enables opening the automated catalog update pull request against `catalog/stable/manifest.json` or `catalog/preview/manifest.json`.
-- **Protected `main` & environment approval:** Release publication requires protected `main` rulesets and manual environment approval before any artifact or catalog change goes public.
-
-## Pre-Release Privacy & Security Gates
-
-Before candidate approval or any public release:
-
-1. Run **Gitleaks** across the repository/history to verify no secrets, tokens, or TURN shared secrets are present.
-2. Complete a **manual privacy audit** ensuring no private paths, internal hosts, QA findings, credentials, or identifying details appear in tracked files, docs, or screenshots.
-3. Run the packaging and automated test checks documented in `packaging/README.md` and `docs/development.md`.
-
-## Verified Local HTTPS Lifecycle (Fixture Evidence)
-
-A local HTTPS lifecycle pass was verified on **Jellyfin 12.4** using the `803e47a` build (**release test fixture, not the final source tip**):
-
-```text
-0.1.0.4001 -> 0.1.0.4002 -> 0.1.0.10000 -> rollback 0.1.0.4002 -> uninstall
-```
-
-### Current Verification Boundaries
-
-- **Verified in lab:** Local HTTPS lifecycle on Jellyfin `12.4` (against the `803e47a` fixture), plus local lab checks on Chromium, Firefox, and Linux WebKit.
-- **Not yet validated:**
-  - Jellyfin `12.0` runtime execution (targeted via `12.0.0.0` ABI, not yet runtime-validated).
-  - Real two-home (cross-NAT WAN) pilot.
-  - Physical macOS/iOS Safari hardware/OS validation.
-  - Final source-tip re-verification after all documentation and packaging updates land.
+See [local packaging commands](../packaging/README.md), the [publication checklist](phase5-publication-checklist.md), and the [runtime image review](runtime-image-security.md).

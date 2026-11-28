@@ -2,7 +2,9 @@
 
 ## 1. Project Provenance & Upstream Ancestry
 
-JellyChat is licensed under the **GNU General Public License v3.0** ([LICENSE](LICENSE)), which remains unchanged at the repository root.
+**JellyChat Calls** was created and is maintained by **Francesc Barnola** ([@barnolacesc](https://github.com/barnolacesc)), who is responsible for the video calling development, security enhancements, and release engineering of this derivative. Development included AI-assisted coding, testing, and documentation. The maintainer is responsible for review and release decisions.
+
+JellyChat Calls is derived from [itsmeares/jellychat](https://github.com/itsmeares/jellychat). The project preserves its upstream authorship, copyright notices, licenses, and attribution. The root [LICENSE](LICENSE) remains the original **GNU General Public License v3.0**.
 
 Its documented Git ancestry includes:
 
@@ -12,14 +14,14 @@ Its documented Git ancestry includes:
 
 To preserve applicable historical copyright and permission notices for retained or derived upstream template/code portions, the verbatim historical MIT notice from commit `1117f4c` is kept in [licenses/MIT-AbhayVAshokan-2026.txt](licenses/MIT-AbhayVAshokan-2026.txt).
 
-Thanks to [AbhayVAshokan/jellyfin-syncplay-chat](https://github.com/AbhayVAshokan/jellyfin-syncplay-chat) and the Jellyfin community for the starting point.
+Thanks to [itsmeares/jellychat](https://github.com/itsmeares/jellychat), [AbhayVAshokan/jellyfin-syncplay-chat](https://github.com/AbhayVAshokan/jellyfin-syncplay-chat) and the Jellyfin community for the starting point.
 
 ---
 
 ## 2. Jellyfin Branding Attribution & Non-Affiliation
 
 - **Trademark / Name Attribution:** "Jellyfin" is a name and mark of the **Jellyfin Project** (`https://jellyfin.org/`). References to Jellyfin, Jellyfin Server, Jellyfin Web, and SyncPlay in JellyChat documentation and configuration pages describe interoperability and plugin compatibility.
-- **No Official Affiliation:** JellyChat is an independent third-party community plugin. It is **not** an official Jellyfin project, and it is **not** affiliated with, endorsed by, sponsored by, or maintained by the Jellyfin Project.
+- **No Official Affiliation:** JellyChat Calls is an independent community plugin. Neither the Jellyfin Project nor the upstream JellyChat maintainers endorse or maintain this derivative.
 - **Project Icon & Brand Assets:** `assets/icon.png` and `assets/brand/jellychat-256.png` are custom JellyChat chat-bubble artwork and do not reproduce the official Jellyfin logo mark.
 
 ---
@@ -48,4 +50,4 @@ The compiled frontend script (`Jellyfin.Plugin.JellyChat/Web/jellychat.js`) bund
 
 ## 5. Compiled Plugin ZIP & Corresponding Source
 
-Compiled plugin releases (`Jellyfin.Plugin.JellyChat_<version>.zip`) ship `LICENSE`, `ATTRIBUTION.md`, `THIRD_PARTY_NOTICES.md`, and `licenses/` alongside `Jellyfin.Plugin.JellyChat.dll` and `Web/jellychat.{js,css}`. Complete Corresponding Source for each release tag is provided in the source repository alongside the release distribution under GPL-3.0 Section 6(d). For the full dependency-license inventory and metadata caveats, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Compiled plugin releases (`Jellyfin.Plugin.JellyChatCalls_<version>.zip`) ship `LICENSE`, `ATTRIBUTION.md`, `THIRD_PARTY_NOTICES.md`, and `licenses/` alongside `Jellyfin.Plugin.JellyChatCalls.dll` and `Web/jellychat.{js,css}`. Complete Corresponding Source for each release tag is provided in the source repository alongside the release distribution under GPL-3.0 Section 6(d). For the full dependency-license inventory and metadata caveats, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

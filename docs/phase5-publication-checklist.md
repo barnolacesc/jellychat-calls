@@ -3,7 +3,7 @@
 Use this pre-publication checklist before preparing or publishing **JellyChat Calls** (plugin GUID `8cad27a9-36a6-4fa4-82a9-95a77ecf9ee8`, assembly `Jellyfin.Plugin.JellyChatCalls`, target ABI `12.0.0.0`, release namespace `calls-v`) or opening any external catalog PR.
 
 > [!IMPORTANT]
-> **Do not run external release, catalog, or public publish steps before candidate private approval.** No public catalog or external release is prepared yet.
+> **Do not run external release, catalog, or public publish steps before candidate private approval.** The future repository is `barnolacesc/jellychat-calls`.
 
 ## 1. Candidate Private Approval
 
@@ -18,13 +18,14 @@ Use this pre-publication checklist before preparing or publishing **JellyChat Ca
   - `cd web-src && npm ci && npm test && npm run build && cd ..`
 - [ ] Run release-notes tests (`node --test scripts/release-notes.test.mjs`) and `.NET` Release tests (`dotnet test Jellyfin.Plugin.JellyChat.sln -c Release`).
 - [ ] Check formatting and diff hygiene (`git diff --check`).
+- [x] Exercise version synchronization and immutable-release safeguards locally, including wrong commit, altered assets, pre-existing release, and preview flags.
 
 ## 3. Security, Privacy & Hygiene Gates
 
 - [ ] Run **Gitleaks** across the repository and confirm zero leaked secrets, tokens, or TURN static secrets.
-- [ ] Complete the **manual privacy audit**: confirm no private paths, internal hostnames, QA findings, credentials, real domains, or identified parties appear in tracked files, docs, or screenshots.
+- [ ] Complete the **manual privacy audit**: confirm no private paths, internal hostnames, private QA details, credentials, or unauthorized personal identifiers appear in tracked files, docs, or screenshots.
 - [ ] Confirm screenshots come only from clean, synthetic, verified disposable runs (`assets/calls-lab.png` and chat theme previews with preserved CC BY 3.0 notices).
-- [ ] Confirm `LICENSE` (GPL-3.0), `CODE_OF_CONDUCT.md`, `.github/CONTRIBUTING.md`, `.github/SECURITY.md`, `docs/architecture.md`, `docs/release.md`, install/upgrade/rollback guides, compatibility scope, and generic `examples/coturn/` templates are accurate and consistent.
+- [x] Confirm `LICENSE` (GPL-3.0), `CODE_OF_CONDUCT.md`, `.github/CONTRIBUTING.md`, `.github/SECURITY.md`, `docs/architecture.md`, `docs/release.md`, install/upgrade/rollback guides, compatibility scope, and generic `examples/coturn/` templates are accurate and consistent.
 
 ## 4. Lab & Real-World Pilot Validation
 
@@ -33,10 +34,11 @@ Use this pre-publication checklist before preparing or publishing **JellyChat Ca
 - [x] **Jellyfin 12.4** synthetic media matrix verified in lab: Chromium and Firefox decoded bidirectional audio/video over direct, TURN UDP, and TURN TLS; Linux WebKit decoded direct and TURN UDP (TURN TLS failed to connect).
 - [ ] Re-verify local HTTPS lifecycle and lab checks on the final release candidate commit, and confirm whether Linux WebKit TURN TLS behavior is documented as a known limit or resolved.
 - [ ] Complete a **private two-home (cross-NAT WAN) pilot** verifying direct ICE, STUN, Coturn TURN, and `TurnRelayOnly` fail-closed behavior across separate physical networks.
-- [ ] Verify physical macOS/iOS Safari media permissions, audio routing, and fullscreen behavior (or document remaining platform limits accurately).
+- [ ] Verify TURN TLS, media permissions, audio routing, and fullscreen behavior on physical macOS/iOS Safari using a trusted certificate. [Linux WebKit investigation](webkit-turn-tls.md).
+- [x] Review each public advisory for the runtime, Caddy fixture, and optional relay. [Runtime image review](runtime-image-security.md).
 
 ## 5. Repository Setup & Opt-In Release Execution (Only After Approval)
 
-- [ ] Manually enable **GitHub Private Vulnerability Reporting** (Security Advisories), protected `main` rulesets, and required environment approvals; update placeholder links in `README.md`, `.github/SECURITY.md`, and `.github/ISSUE_TEMPLATE/config.yml` once public URLs exist.
+- [ ] Manually enable GitHub Private Vulnerability Reporting and Immutable releases. Protect `main` and `calls-v*`, configure reviewer approvals and the protected immutability read token, and verify catalog and advisory links. [GitHub setup](github-setup.md).
 - [ ] Confirm version mapping (`rc.1 => 0.1.0.4001`, `0.1.0 stable => 0.1.0.10000`), `calls-v` tag namespace, and standalone catalog targets (`catalog/preview/manifest.json` and `catalog/stable/manifest.json`).
 - [ ] Only after candidate private approval, enable the required release opt-ins (`CALLS_RELEASE_ENABLED`, `CALLS_PUBLISH_ENABLED`, `CALLS_CATALOG_PR_ENABLED`) and approve the protected environment run.

@@ -76,5 +76,5 @@ flowchart LR
 - **Route/asset exclusivity:** Keeps `/JellyChat/*` routes and `/JellyChat/Assets/*` names. Runtime middleware can suppress duplicate injection, but coexistence with original `itsmeares/jellychat` is unsupported; uninstall the original beforehand.
 - **Current validation boundary:**
   - **Jellyfin 12.0:** Plugin injection, auth, SyncPlay, chat, and the security suite passed (the WebRTC media matrix did not run on 12.0).
-  - **Jellyfin 12.4 (synthetic media matrix):** Chromium and Firefox decoded bidirectional audio and video over direct, TURN UDP, and TURN TLS; Linux WebKit decoded direct and TURN UDP, while TURN TLS failed to connect.
+  - **Jellyfin 12.4 (synthetic media matrix):** Chromium and Firefox decoded bidirectional audio and video over direct, TURN UDP, and TURN TLS; Linux WebKit decoded direct and TURN UDP, while the Linux WebKit ICE stack rejected the lab certificate authority for TURN TLS. Chromium accepted the same chain. [Compatibility investigation](webkit-turn-tls.md).
   - **Pending:** Physical macOS/iOS Safari and a real two-home (cross-NAT WAN) pilot remain open.

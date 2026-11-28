@@ -25,9 +25,13 @@
 
 | Gate | Requirement | Observed Status |
 | --- | --- | --- |
-| G1: Privacy & Identity Metadata | Zero private paths/labels/secrets; isolated `Jellyfin.Plugin.JellyChatCalls.dll` + distinct GUID; Gitleaks across all refs & candidate working tree | Distinct GUID/assembly verified; Gitleaks repeat across all refs & candidate working tree **in progress** |
+| G1: Privacy & Identity Metadata | Zero private paths/labels/secrets; isolated `Jellyfin.Plugin.JellyChatCalls.dll` + distinct GUID; Gitleaks across all refs & candidate working tree | Distinct GUID/assembly verified; Candidate development metadata normalized to the approved GitHub noreply address, original upstream objects preserved |
 | G2: Source, Licenses & SBOM | GPL-3.0 notices/attribution verified; `npm sbom` and .NET/Web reproducible builds pass | Helper SBOM versions added; full SBOM/license sign-off open |
 | G3: CI, ABI & Browser QA | Workflow runs; `12.0` ABI smoke/security; `12.4` Chromium/Firefox/WebKit (`direct`, `relay-udp`, `relay-tls`, `disabled`) | `12.0` ABI passed; `12.4` Chromium (`direct`/`relay-udp`/`relay-tls`/`disabled`) & Firefox (`direct`/`relay-udp`/`relay-tls`) native-decoded; Linux WebKit synthetic decoded `direct`/`relay-udp` (**`relay-tls` did not connect**); workflows **static syntax only** (no hosted Actions run); Jellyfin base image scan has **1 critical unfixed base-image finding** |
 | G4: Local HTTPS Catalog | Native Jellyfin `12.4` catalog install, upgrade, rollback, uninstall via `packaging/scripts/jellyfin-disposable-harness.mjs` | **Passed** (`803e47a`: `0.1.0.4001` -> `0.1.0.4002` -> `0.1.0.10000` -> rollback `0.1.0.4002` -> uninstall) |
 | G5: Physical Pilot & Safari | Two real users on separate networks (two-home pilot) + real Safari verification | **Open — blocking public release** |
 | G6: Mandatory Release Authorizations & No-Publish Hold | Explicit maintainer release authorizations; no public release, tag push, or upstream contact | **Open / Hold active** |
+
+### Release safeguards
+
+Release Please prepares the paired version and changelog PR. A protected manual dispatch derives runtime version metadata from the merged SemVer, verifies build digests, and publishes into a new immutable GitHub release. It verifies that the peeled tag matches the build commit and checks uploaded digests before publication. Published assets cannot be replaced through the release workflow.

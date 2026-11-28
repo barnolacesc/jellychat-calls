@@ -43,12 +43,12 @@ Quick navigation: [Install, Upgrade & Rollback](#install-upgrade-and-rollback) �
 > **Back up both configurations.** There is **no automatic migration** of plugin settings or room passwords. Before uninstalling or switching, back up your existing plugin XML configuration (and any Custom CSS). Room passwords live in memory only and reset when a room empties or Jellyfin restarts.
 
 > [!NOTE]
-> **No real plugin catalog or public release URL yet:** Replace the `<PLACEHOLDER_*>` values below only after a public repository and release catalog are published.
+> **Publication pending.** The catalog and release links below are for the planned public repository and will become available after publication.
 
 ### Install
 
 1. **Remove original JellyChat first (if installed):** Uninstall `JellyChat` (`itsmeares/jellychat`) from **Dashboard -> Plugins** (or remove its plugin folder) and restart Jellyfin.
-2. **Manual install (current):** Download a release ZIP built for Jellyfin `12.x` (`targetAbi: 12.0.0.0`) from `<PLACEHOLDER_RELEASES_URL>` and extract it into a new folder inside your Jellyfin plugins directory (for example `JellyChatCalls`):
+2. **Manual install (current):** Download a release ZIP built for Jellyfin `12.x` (`targetAbi: 12.0.0.0`) from [GitHub Releases](https://github.com/barnolacesc/jellychat-calls/releases) and extract it into a new folder inside your Jellyfin plugins directory (for example `JellyChatCalls`):
 
 ```text
 Windows: C:\ProgramData\Jellyfin\Server\plugins\JellyChatCalls
@@ -56,7 +56,7 @@ Linux:   /var/lib/jellyfin/plugins/JellyChatCalls
 macOS:   ~/.local/share/jellyfin/plugins/JellyChatCalls
 ```
 
-3. **Catalog install (placeholder for future release):** Once a public manifest exists, add `<PLACEHOLDER_MANIFEST_URL>` under **Dashboard -> Plugins -> Repositories -> Add**, install **JellyChat Calls**, and restart Jellyfin.
+3. **Catalog install:** Once a public manifest exists, add the [stable manifest](https://raw.githubusercontent.com/barnolacesc/jellychat-calls/main/catalog/stable/manifest.json) or the [preview manifest](https://raw.githubusercontent.com/barnolacesc/jellychat-calls/main/catalog/preview/manifest.json) under **Dashboard -> Plugins -> Repositories -> Add**, install **JellyChat Calls**, and restart Jellyfin.
 4. **Restart Jellyfin** and reload Jellyfin Web in open browsers.
 
 ### Upgrade
@@ -113,7 +113,7 @@ Open **Dashboard -> Plugins -> JellyChat** (or **JellyChat Calls**).
 - **Jellyfin 12.0 (`12.0.0.0` ABI):** Plugin injection, auth, SyncPlay, chat, and the security suite passed in lab; the WebRTC media matrix ran on `12.4` rather than `12.0`.
 - **Jellyfin 12.4 (lab media matrix with synthetic media):**
   - **Chromium & Firefox:** Decoded bidirectional audio and video over direct, TURN UDP, and TURN TLS.
-  - **Linux WebKit:** Decoded bidirectional audio and video over direct and TURN UDP; TURN TLS failed to connect.
+  - **Linux WebKit:** Decoded bidirectional audio and video over direct and TURN UDP; TURN TLS failed because the tested Linux WebKit ICE stack rejected the lab CA. Physical Safari remains unverified.
 - **Not yet verified:** No real plugin catalog or public release, no physical macOS/iOS Safari verification, and no physical two-home (cross-NAT WAN) pilot yet.
 - **Dev & deployment templates:** Disposable Caddy (for local HTTPS) and optional Coturn in local test setups are dev tooling only—not personal or production infrastructure. The Coturn examples under [examples/coturn/](examples/coturn/README.md) are unverified reference templates and have not been tested on live hosts or a cluster.
 
@@ -121,7 +121,7 @@ Open **Dashboard -> Plugins -> JellyChat** (or **JellyChat Calls**).
 | --- | --- |
 | Jellyfin `12.0` server (injection, auth, SyncPlay, chat, security) | Passed in lab (media matrix not run on `12.0`). |
 | Jellyfin Web — Chromium & Firefox (`12.4` lab) | Bidirectional audio/video decoded over direct, TURN UDP, and TURN TLS. |
-| Jellyfin Web — Linux WebKit (`12.4` lab, synthetic media) | Bidirectional audio/video decoded over direct and TURN UDP; TURN TLS failed to connect. |
+| Jellyfin Web — Linux WebKit (`12.4` lab, synthetic media) | Bidirectional audio/video decoded over direct and TURN UDP; TURN TLS failed because the tested Linux WebKit ICE stack rejected the lab CA. Physical Safari remains unverified. |
 | Jellyfin Desktop and Jellium | Supported for chat; call behavior depends on the embedded webview's WebRTC/media support. |
 | Tablet and phone browsers | Chat supported (portrait bottom sheet and landscape); WebRTC calls depend on browser media/fullscreen limits and lack physical Safari verification. |
 | Official Jellyfin iOS app | Chat works outside playback only; native video playback does not allow web overlays. |
@@ -151,6 +151,8 @@ Upstream JellyChat started as a fork of [`AbhayVAshokan/jellyfin-syncplay-chat`]
 
 Parts of JellyChat Calls and its documentation were developed with AI coding tools under human direction, architecture review, and verification.
 
-## License
+## Maintainer and license
+
+[JellyChat Calls](https://github.com/barnolacesc/jellychat-calls) was created and is maintained by Francesc Barnola ([@barnolacesc](https://github.com/barnolacesc)). See [Attribution](ATTRIBUTION.md) for project responsibilities and upstream credits.
 
 This repository is distributed under the GNU General Public License v3.0 ([`LICENSE`](LICENSE)). As a modified derivative of `itsmeares/jellychat`, all modified files remain under GPL-3.0 with required copyright and license notices preserved.

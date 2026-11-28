@@ -45,8 +45,8 @@ Configure rules manually in **Settings → Rules → Rulesets** (or **Branch pro
 
 ### Release Tag Ruleset (`v*`)
 
-- **Target tags:** `refs/tags/v*` (as referenced by [Release](release.md)).
-- **Restrict creations, updates, and deletions** for non-automation actors; block force pushes so published release tags remain immutable.
+- **Target tags:** `refs/tags/calls-v*` (as referenced by [Release](release.md)).
+- Restrict tag creation to the approved release identity. Block updates and deletion for release tags. Enable **Immutable releases** in repository settings and check it through the repository API before running the first release.
 
 ## 3. GitHub Actions Security Model (Trusted vs. Untrusted PRs)
 
@@ -60,7 +60,7 @@ Follow [Security for GitHub Actions](https://docs.github.com/en/actions/security
   - First-party Actions in `.github/workflows/build.yaml` are pinned to full 40-character commit SHAs (`actions/checkout`, `actions/setup-node`, `actions/setup-dotnet`).
   - Containerized Gitleaks uses the pinned `ghcr.io/gitleaks/gitleaks` `v8.24.2` `linux/amd64` SHA-256 digest; Trivy CLI `v0.76.2` is verified against the official SHA-256 checksum of `trivy_0.76.2_checksums.txt` before extracting.
   - Under **Settings → Actions → General**, restrict allowed actions and enable SHA-pinning enforcement where supported by your repository/organization plan.
-- **No overlap with `release.yaml`:** `.github/workflows/release.yaml` is owned by packaging and handles version updates, release ZIP creation, `manifest.json` updates, and release publication/provenance. Non-publishing CI never creates releases, pushes commits, or modifies `manifest.json` / `build.yaml` / `Directory.Build.props`.
+- **No overlap with `release.yaml`:** `.github/workflows/release.yaml` is owned by packaging and uses Release Please for version PRs, builds ZIP and source artifacts, and publishes immutable releases and catalog proposals. Non-publishing CI never creates releases, pushes commits, or modifies `manifest.json` / `build.yaml` / `Directory.Build.props`.
 
 ## 4. CodeQL Compatibility
 

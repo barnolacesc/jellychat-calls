@@ -67,3 +67,20 @@ The distribution pipeline SHALL NOT publish public releases, push release tags, 
 - **WHEN** all single-host Docker, ABI, catalog, and Playwright checks pass
 - **THEN** the verification record marks single-host lab evidence complete and records `physical-pilot: missing`
 - **AND** public distribution remains held in non-publishing mode until physical two-network pilot evidence is attached
+
+
+### Requirement: Immutable releases and exact source provenance
+
+The GitHub workflow SHALL require manual approval and repository immutability before publishing. It SHALL verify that the Git tag resolves to the packaged commit, refuse existing releases, and verify the uploaded digests before the draft is made public. Catalog metadata SHALL be proposed only after GitHub confirms the release is immutable.
+
+#### Scenario: Unexpected release state blocks publication
+
+- **WHEN** the release already exists, its tag resolves to a different commit, or an uploaded digest disagrees with the verified build
+- **THEN** release publication stops without overwriting release assets
+- **AND** the existing catalog is unaffected
+
+#### Scenario: Release Please proposes a preview version
+
+- **WHEN** Release Please proposes a newer prerelease SemVer in both version sources
+- **THEN** packaging derives and verifies the distinct four-part plugin version
+- **AND** a separately approved release uses the preview channel and leaves the latest stable release unchanged

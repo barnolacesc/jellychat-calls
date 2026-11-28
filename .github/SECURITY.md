@@ -10,7 +10,7 @@ If you find a security problem, **do not open a public GitHub issue** or share e
 
 > [!NOTE]
 > **Approved GitHub Private Vulnerability Reporting is pending manual repository setup.**
-> Once GitHub Private Vulnerability Reporting (Security Advisories) is manually enabled on the repository, submit reports privately via that repository advisory form (`<PLACEHOLDER_SECURITY_ADVISORY_URL>`). No personal email addresses or external domains are used here; until Private Vulnerability Reporting is live, do not post sensitive findings in public issues or discussions.
+> Once GitHub Private Vulnerability Reporting (Security Advisories) is manually enabled on the repository, submit reports privately via that repository advisory form ([Report a vulnerability](https://github.com/barnolacesc/jellychat-calls/security/advisories/new)). No personal email addresses or external domains are used here; until Private Vulnerability Reporting is live, do not post sensitive findings in public issues or discussions.
 
 When reporting privately, include:
 
