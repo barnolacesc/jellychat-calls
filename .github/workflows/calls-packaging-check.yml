@@ -33,6 +33,7 @@ on:
       - ".release-please-manifest.json"
       - ".github/workflows/release.yaml"
       - ".github/workflows/calls-packaging-check.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -63,12 +64,29 @@ jobs:
           npm --prefix web-src run build
           git diff --exit-code -- Jellyfin.Plugin.JellyChat/Web/
 
-      - name: Verify Version Sync, Legal Notices & Catalogs
+      - name: Verify Release Version Delta, Legal Notices & Catalogs
         run: |
-          node packaging/scripts/version.mjs verify
+          node packaging/scripts/version.mjs verify --allow-release-delta
           node packaging/scripts/catalog.mjs validate --catalog catalog/stable/manifest.json --channel stable
           node packaging/scripts/catalog.mjs validate --catalog catalog/preview/manifest.json --channel preview
           node packaging/scripts/catalog.mjs validate --catalog manifest.json --channel stable
 
-      - name: Run Packaging, Security & Lifecycle Tests
+      - name: Derive & Verify Deterministic .NET Four-Part Metadata
+        run: |
+          TRUSTED_SEMVER=$(node packaging/scripts/version.mjs show --field semver)
+          node packaging/scripts/version.mjs sync --semver "${TRUSTED_SEMVER}"
+          node packaging/scripts/version.mjs verify
+          CHANGED_FILES=$(git diff --name-only)
+          for file in ${CHANGED_FILES}; do
+            case "${file}" in
+              Directory.Build.props|packaging/version.props|build.yaml)
+                ;;
+              *)
+                echo "::error::Unexpected file modified during .NET version derivation: ${file}"
+                exit 1
+                ;;
+            esac
+          done
+
+      - name: Run Packaging, Security & Guardrail Tests
         run: node --test packaging/tests/*.test.mjs

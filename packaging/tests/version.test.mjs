@@ -75,8 +75,9 @@ test("rejects invalid, overflowing, or unsupported SemVer formats", () => {
 
 test("repo version files are synchronized across props, build.yaml, version.json, and release-please manifest", () => {
   const verified = verifyVersionSync(REPO_ROOT);
-  assert.equal(verified.semver, "0.0.0");
-  assert.equal(verified.jellyfinVersion, "0.0.0.10000");
+  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, ".release-please-manifest.json"), "utf8"));
+  assert.equal(verified.semver, manifest["."]);
+  assert.equal(verified.jellyfinVersion, toJellyfinVersion(manifest["."]));
 });
 
 test("syncVersionFiles updates all version targets deterministically in an isolated workspace", () => {
@@ -117,6 +118,39 @@ test("syncVersionFiles updates all version targets deterministically in an isola
       "utf8"
     );
     assert.throws(() => verifyVersionSync(tmpRoot), /build\.yaml artifact/i);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test("derives preview then stable versions from Release Please edits and rejects drift or rollback", () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "jc-release-delta-"));
+  try {
+    const metadataDir = path.join(tmpRoot, "packaging", "metadata");
+    fs.mkdirSync(metadataDir, { recursive: true });
+    fs.copyFileSync(path.join(REPO_ROOT, "packaging", "metadata", "plugin.json"), path.join(metadataDir, "plugin.json"));
+    syncVersionFiles({ repoRoot: tmpRoot, semver: "0.0.0" });
+    const versionPath = path.join(tmpRoot, "packaging", "version.json");
+    const manifestPath = path.join(tmpRoot, ".release-please-manifest.json");
+    const releasePleaseUpdate = (semver) => {
+      const previous = JSON.parse(fs.readFileSync(versionPath, "utf8"));
+      fs.writeFileSync(versionPath, JSON.stringify({ ...previous, semver }));
+      fs.writeFileSync(manifestPath, JSON.stringify({ ".": semver }));
+    };
+    for (const [semver, channel, revision] of [["0.1.0-rc.1", "preview", 4001], ["0.1.0", "stable", 10000]]) {
+      releasePleaseUpdate(semver);
+      assert.throws(() => verifyVersionSync(tmpRoot), /do not match canonical/);
+      assert.deepEqual(
+        [verifyVersionSync(tmpRoot, { allowReleaseDelta: true }).channel, toJellyfinVersion(semver)],
+        [channel, `0.1.0.${revision}`]
+      );
+      syncVersionFiles({ repoRoot: tmpRoot, semver });
+      assert.equal(verifyVersionSync(tmpRoot).releaseDelta, false);
+    }
+    fs.writeFileSync(manifestPath, JSON.stringify({ ".": "0.2.0" }));
+    assert.throws(() => verifyVersionSync(tmpRoot, { allowReleaseDelta: true }), /manifest/);
+    releasePleaseUpdate("0.1.0-rc.2");
+    assert.throws(() => verifyVersionSync(tmpRoot, { allowReleaseDelta: true }), /strictly greater/);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

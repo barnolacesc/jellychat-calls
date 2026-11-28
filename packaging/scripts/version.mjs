@@ -238,9 +238,7 @@ export function syncVersionFiles({ repoRoot, semver, changelog = null }) {
     targetAbi: TARGET_ABI,
     framework: TARGET_FRAMEWORK,
     tagPrefix: TAG_PREFIX,
-    semver: parsed.semver,
-    jellyfinVersion: parsed.jellyfinVersion,
-    channel: parsed.channel
+    semver: parsed.semver
   };
 
   const propsXml = buildVersionPropsXml(parsed);
@@ -265,15 +263,17 @@ export function syncVersionFiles({ repoRoot, semver, changelog = null }) {
 }
 
 export function readVersionSource(repoRoot) {
-  const versionJsonPath = path.join(path.resolve(repoRoot), "packaging", "version.json");
+  const resolvedRoot = path.resolve(repoRoot);
+  const versionJsonPath = path.join(resolvedRoot, "packaging", "version.json");
+  const manifestPath = path.join(resolvedRoot, ".release-please-manifest.json");
   const data = JSON.parse(fs.readFileSync(versionJsonPath, "utf8"));
   const parsed = parseSemVer(data.semver);
-  if (data.jellyfinVersion !== parsed.jellyfinVersion) {
+  if (data.jellyfinVersion !== undefined && data.jellyfinVersion !== parsed.jellyfinVersion) {
     throw new Error(
       `packaging/version.json mismatch: jellyfinVersion="${data.jellyfinVersion}" != expected "${parsed.jellyfinVersion}" for semver "${parsed.semver}".`
     );
   }
-  if (data.channel !== parsed.channel) {
+  if (data.channel !== undefined && data.channel !== parsed.channel) {
     throw new Error(
       `packaging/version.json mismatch: channel="${data.channel}" != expected "${parsed.channel}" for semver "${parsed.semver}".`
     );
@@ -289,6 +289,14 @@ export function readVersionSource(repoRoot) {
   ) {
     throw new Error("packaging/version.json product identity does not match expected JellyChat Calls constants.");
   }
+  if (fs.existsSync(manifestPath)) {
+    const rpManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    if (rpManifest["."] !== parsed.semver) {
+      throw new Error(
+        `.release-please-manifest.json "." (${rpManifest["."]}) != packaging/version.json semver (${parsed.semver}).`
+      );
+    }
+  }
   return { ...data, ...parsed };
 }
 
@@ -300,25 +308,36 @@ function extractXmlTag(xml, tagName, fileLabel) {
   return match[1].trim();
 }
 
-export function verifyVersionSync(repoRoot) {
+export function verifyVersionSync(repoRoot, options = {}) {
+  const { allowReleaseDelta = false } = options;
   const resolvedRoot = path.resolve(repoRoot);
   const source = readVersionSource(resolvedRoot);
 
-  const rpManifest = JSON.parse(fs.readFileSync(path.join(resolvedRoot, ".release-please-manifest.json"), "utf8"));
+  const manifestPath = path.join(resolvedRoot, ".release-please-manifest.json");
+  const rpManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   if (rpManifest["."] !== source.semver) {
     throw new Error(`.release-please-manifest.json "." (${rpManifest["."]}) != packaging/version.json semver (${source.semver}).`);
   }
 
+  let derivedSemver = null;
+  let derivedParsed = null;
+
   for (const relProps of ["packaging/version.props", "Directory.Build.props"]) {
     const propsXml = fs.readFileSync(path.join(resolvedRoot, relProps), "utf8");
+    assertNoUpstreamReferences(propsXml, relProps);
     const semverTag = extractXmlTag(propsXml, "JellyChatCallsSemVer", relProps);
-    if (semverTag !== source.semver) {
-      throw new Error(`${relProps} <JellyChatCallsSemVer> (${semverTag}) != ${source.semver}.`);
+    const parsedProps = parseSemVer(semverTag);
+    if (derivedSemver === null) {
+      derivedSemver = parsedProps.semver;
+      derivedParsed = parsedProps;
+    } else if (parsedProps.semver !== derivedSemver) {
+      throw new Error(`${relProps} <JellyChatCallsSemVer> (${parsedProps.semver}) != ${derivedSemver}.`);
     }
+
     for (const tag of ["Version", "AssemblyVersion", "FileVersion"]) {
       const actual = extractXmlTag(propsXml, tag, relProps);
-      if (actual !== source.jellyfinVersion) {
-        throw new Error(`${relProps} <${tag}> (${actual}) != ${source.jellyfinVersion}.`);
+      if (actual !== parsedProps.jellyfinVersion) {
+        throw new Error(`${relProps} <${tag}> (${actual}) != ${parsedProps.jellyfinVersion}.`);
       }
     }
     const guid = extractXmlTag(propsXml, "JellyfinPluginGuid", relProps);
@@ -343,8 +362,8 @@ export function verifyVersionSync(repoRoot) {
   if (!yamlNameMatch || yamlNameMatch[1] !== PRODUCT_NAME) {
     throw new Error(`build.yaml name (${yamlNameMatch?.[1]}) != ${PRODUCT_NAME}.`);
   }
-  if (!yamlVersionMatch || yamlVersionMatch[1] !== source.jellyfinVersion) {
-    throw new Error(`build.yaml version (${yamlVersionMatch?.[1]}) != ${source.jellyfinVersion}.`);
+  if (!yamlVersionMatch || yamlVersionMatch[1] !== derivedParsed.jellyfinVersion) {
+    throw new Error(`build.yaml version (${yamlVersionMatch?.[1]}) != ${derivedParsed.jellyfinVersion}.`);
   }
   if (!yamlGuidMatch || yamlGuidMatch[1] !== PLUGIN_GUID) {
     throw new Error(`build.yaml guid (${yamlGuidMatch?.[1]}) != ${PLUGIN_GUID}.`);
@@ -359,7 +378,29 @@ export function verifyVersionSync(repoRoot) {
     throw new Error(`build.yaml artifact (${artifactItems.join(", ") || "none"}) != ${PLUGIN_ASSEMBLY}.`);
   }
 
-  return source;
+  const exactMatch =
+    derivedParsed.semver === source.semver &&
+    derivedParsed.jellyfinVersion === source.jellyfinVersion;
+
+  if (!exactMatch) {
+    if (!allowReleaseDelta) {
+      throw new Error(
+        `Derived .NET version props (${derivedParsed.semver} / ${derivedParsed.jellyfinVersion}) do not match canonical SemVer (${source.semver} / ${source.jellyfinVersion}).`
+      );
+    }
+    if (compareFourPartVersions(source.jellyfinVersion, derivedParsed.jellyfinVersion) <= 0) {
+      throw new Error(
+        `Invalid release version delta: canonical SemVer ${source.semver} (${source.jellyfinVersion}) must be strictly greater than derived props ${derivedParsed.semver} (${derivedParsed.jellyfinVersion}).`
+      );
+    }
+  }
+
+  return {
+    ...source,
+    releaseDelta: !exactMatch,
+    derivedSemver: derivedParsed.semver,
+    derivedJellyfinVersion: derivedParsed.jellyfinVersion
+  };
 }
 
 function parseCliArgs(argv) {
@@ -389,7 +430,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
   if (command === "show") {
     const info = readVersionSource(targetRoot);
-    process.stdout.write(JSON.stringify(info, null, 2) + "\n");
+    if (typeof flags.field === "string") {
+      if (!(flags.field in info)) {
+        throw new Error(`Unknown version field "${flags.field}".`);
+      }
+      process.stdout.write(`${info[flags.field]}\n`);
+    } else {
+      process.stdout.write(JSON.stringify(info, null, 2) + "\n");
+    }
   } else if (command === "compute") {
     if (typeof flags.semver !== "string") {
       throw new Error("compute requires --semver <version>");
@@ -410,8 +458,23 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     });
     process.stdout.write(JSON.stringify(result, null, 2) + "\n");
   } else if (command === "verify") {
-    const verified = verifyVersionSync(targetRoot);
-    process.stdout.write(JSON.stringify({ synchronized: true, semver: verified.semver, jellyfinVersion: verified.jellyfinVersion }, null, 2) + "\n");
+    const verified = verifyVersionSync(targetRoot, {
+      allowReleaseDelta: Boolean(flags["allow-release-delta"])
+    });
+    process.stdout.write(
+      JSON.stringify(
+        {
+          synchronized: !verified.releaseDelta,
+          releaseDelta: verified.releaseDelta,
+          semver: verified.semver,
+          jellyfinVersion: verified.jellyfinVersion,
+          derivedSemver: verified.derivedSemver,
+          derivedJellyfinVersion: verified.derivedJellyfinVersion
+        },
+        null,
+        2
+      ) + "\n"
+    );
   } else {
     throw new Error(`Unknown command "${command}". Expected show, compute, msbuild-args, sync, or verify.`);
   }

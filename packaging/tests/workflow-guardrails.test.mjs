@@ -71,10 +71,12 @@ test("workflows only declare safe triggers, fail-closed guards, exact SHA checko
   assert.match(checkYaml, /^permissions:\s*\n\s+contents:\s*read\s*$/m, "calls-packaging-check.yml must be read-only");
 });
 
-test("release-please config uses draft:true, force-tag-creation:true, calls-v tag prefix, and root notices exist", () => {
+test("Release Please prepares versions only, with a calls-v tag namespace and separate legal notices", () => {
   const rpConfig = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "release-please-config.json"), "utf8"));
-  assert.equal(rpConfig.draft, true);
-  assert.equal(rpConfig["force-tag-creation"], true);
+  assert.equal(rpConfig["skip-github-release"], true);
+  assert.deepEqual(rpConfig.packages["."]["extra-files"], [
+    { type: "json", path: "packaging/version.json", jsonpath: "$.semver" }
+  ]);
   const pkg = rpConfig.packages["."];
   assert.equal(pkg["package-name"], "jellychat-calls");
   assert.equal(pkg.component, "calls");
@@ -86,9 +88,6 @@ test("release-please config uses draft:true, force-tag-creation:true, calls-v ta
     "Directory.Build.props",
     "build.yaml",
     "manifest.json",
-    "ATTRIBUTION.md",
-    "THIRD_PARTY_NOTICES.md",
-    "licenses/GPL-3.0.txt",
     "catalog/stable/manifest.json",
     "catalog/preview/manifest.json",
     "packaging/version.json",
@@ -100,5 +99,12 @@ test("release-please config uses draft:true, force-tag-creation:true, calls-v ta
     assertNoUpstreamReferences(content, rel);
   }
 
-  assert.ok(fs.existsSync(path.join(REPO_ROOT, "LICENSE")), "Upstream LICENSE must be preserved");
+  for (const file of ["LICENSE", "ATTRIBUTION.md", "THIRD_PARTY_NOTICES.md"]) {
+    assert.ok(fs.statSync(path.join(REPO_ROOT, file)).size, `Missing legal notice: ${file}`);
+  }
+  const release = fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/release.yaml"), "utf8");
+  assert.match(release, /CALLS_IMMUTABILITY_READ_TOKEN/);
+  assert.match(release, /node packaging\/scripts\/publish-release\.mjs/);
+  assert.match(release, /github\.repository == 'barnolacesc\/jellychat-calls'/);
+  assert.doesNotMatch(release, /--clobber|--force-with-lease/);
 });
