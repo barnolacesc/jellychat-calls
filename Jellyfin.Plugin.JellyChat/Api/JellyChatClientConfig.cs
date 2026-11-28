@@ -63,6 +63,11 @@ public sealed class JellyChatClientConfig
     public bool CallsEnabled { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether calling requires TURN relay-only ICE transport.
+    /// </summary>
+    public bool TurnRelayOnly { get; set; }
+
+    /// <summary>
     /// Creates the client configuration from the stored plugin configuration, replacing invalid values with defaults.
     /// </summary>
     /// <param name="configuration">The stored plugin configuration.</param>

@@ -111,6 +111,7 @@ export function normalizeSync(value: unknown): SyncResponse {
 
 export const defaultServerConfig: ServerConfig = {
   callsEnabled: false,
+  turnRelayOnly: false,
   theme: "violet",
   layout: "docked",
   messageSide: "left",
@@ -128,6 +129,7 @@ export function normalizeServerConfig(value: unknown): ServerConfig {
   const fallback = defaultServerConfig;
   return {
     callsEnabled: bool(pick(source, "CallsEnabled"), false),
+    turnRelayOnly: bool(pick(source, "TurnRelayOnly"), false),
     theme: oneOf(pick(source, "Theme"), ["violet", "glass", "custom"], fallback.theme),
     layout: oneOf(pick(source, "Layout"), ["docked", "floating"], fallback.layout),
     messageSide: oneOf(pick(source, "MessageSide"), ["left", "right"], fallback.messageSide),

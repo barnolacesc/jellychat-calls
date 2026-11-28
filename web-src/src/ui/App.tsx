@@ -43,7 +43,7 @@ export function App() {
     });
   }, [room]);
   const player = usePlayer(report, inGroup);
-  const call = useCallSession(server.callsEnabled && inGroup, roomState.room?.groupId ?? "");
+  const call = useCallSession(server.callsEnabled && inGroup, roomState.room?.groupId ?? "", server.turnRelayOnly);
   const nativeFullscreen = useNativeVideoFullscreen(player.onVideo);
   const floating = resolved.layout === "floating";
   const open = mode === "open";

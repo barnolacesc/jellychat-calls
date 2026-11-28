@@ -146,7 +146,7 @@ export function useCall(): CallSession {
 }
 
 /** Manages the CallClient lifecycle above portal boundaries so fullscreen transitions keep media alive. */
-export function useCallSession(enabled: boolean, groupId: string): CallSession {
+export function useCallSession(enabled: boolean, groupId: string, requireRelay = false): CallSession {
   const [state, setState] = useState<CallState>(initialCallState);
   const [initiatingName, setInitiatingName] = useState<string | null>(null);
   const [dismissedFor, setDismissedFor] = useState<string>("");
@@ -162,7 +162,7 @@ export function useCallSession(enabled: boolean, groupId: string): CallSession {
     const instance = new CallClient((next) => {
       setState(next);
       if (next.call) setInitiatingName(null);
-    }) as PlannedCallClient;
+    }, { requireRelay }) as PlannedCallClient;
     clientRef.current = instance;
     void instance.run();
     const close = () => { void instance.end(false, true); };
@@ -172,7 +172,7 @@ export function useCallSession(enabled: boolean, groupId: string): CallSession {
       clientRef.current = null;
       instance.dispose();
     };
-  }, [enabled, groupId]);
+  }, [enabled, groupId, requireRelay]);
 
   useEffect(() => {
     if (state.call) setDismissedFor("");

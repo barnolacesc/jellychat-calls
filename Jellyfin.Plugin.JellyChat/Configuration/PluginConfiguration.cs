@@ -98,6 +98,11 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool CallsEnabled { get; set; }
 
     /// <summary>
+    /// Gets or sets comma- or newline-separated STUN/STUNS server URLs offered after call acceptance when relay-only mode is off.
+    /// </summary>
+    public string StunUrls { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets comma- or newline-separated TURN/TURNS relay URLs offered after call acceptance.
     /// </summary>
     public string TurnUrls { get; set; } = string.Empty;
@@ -106,6 +111,11 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets an optional server file path containing the Coturn static authentication secret.
     /// </summary>
     public string TurnSecretFile { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether calls must use TURN relay transport only with no direct or STUN fallback.
+    /// </summary>
+    public bool TurnRelayOnly { get; set; }
 
     /// <summary>
     /// Gets or sets the JellyChat 2.x accent color. Kept so old settings can be migrated.

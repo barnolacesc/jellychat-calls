@@ -45,6 +45,7 @@ public sealed class JellyChatWebInjectionMiddleware
     private readonly RequestDelegate _next;
     private readonly JellyChatAssetProvider _assetProvider;
     private readonly ILogger<JellyChatWebInjectionMiddleware> _logger;
+    private readonly JellyChatConflictDetector? _conflictDetector;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JellyChatWebInjectionMiddleware"/> class.
@@ -52,14 +53,17 @@ public sealed class JellyChatWebInjectionMiddleware
     /// <param name="next">The next middleware.</param>
     /// <param name="assetProvider">JellyChat asset provider.</param>
     /// <param name="logger">Logger instance.</param>
+    /// <param name="conflictDetector">Optional route conflict detector.</param>
     public JellyChatWebInjectionMiddleware(
         RequestDelegate next,
         JellyChatAssetProvider assetProvider,
-        ILogger<JellyChatWebInjectionMiddleware> logger)
+        ILogger<JellyChatWebInjectionMiddleware> logger,
+        JellyChatConflictDetector? conflictDetector = null)
     {
         _next = next;
         _assetProvider = assetProvider;
         _logger = logger;
+        _conflictDetector = conflictDetector;
     }
 
     /// <summary>
@@ -69,7 +73,7 @@ public sealed class JellyChatWebInjectionMiddleware
     /// <returns>A task representing the asynchronous operation.</returns>
     public async Task InvokeAsync(HttpContext context)
     {
-        if (!ShouldInspectRequest(context.Request))
+        if (_conflictDetector?.HasRouteCollision() == true || !ShouldInspectRequest(context.Request))
         {
             await _next(context).ConfigureAwait(false);
             return;

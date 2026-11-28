@@ -121,6 +121,11 @@ public sealed class JellyChatCallsController : ControllerBase
 
         if (message.Kind == "invite")
         {
+            if (!_options.IsConfigurationReady)
+            {
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, "TURN relay-only mode requires configured TURN relay URLs and a valid secret file.");
+            }
+
             if (message.TargetSessionId is not { Length: > 0 and <= 128 })
             {
                 return BadRequest("A target session is required.");
@@ -129,6 +134,11 @@ public sealed class JellyChatCallsController : ControllerBase
             var peer = _resolver.ResolveCallPeer(caller.Room!, message.TargetSessionId);
             Guid? id = peer is null ? null : _store.Invite(endpoint, peer);
             return id is Guid created ? new JsonResult(new { CallId = created }, JsonSerializerOptions.Web) : Conflict("Call invitation unavailable.");
+        }
+
+        if (message.Kind == "accept" && !_options.IsConfigurationReady)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "TURN relay-only mode requires configured TURN relay URLs and a valid secret file.");
         }
 
         if (_store.Act(endpoint, message, out var actionStatus))
@@ -142,21 +152,37 @@ public sealed class JellyChatCallsController : ControllerBase
     }
 
     /// <summary>
-    /// Issues short-lived TURN credentials only to an accepted caller.
+    /// Issues accepted-call ICE servers and short-lived TURN credentials only to a verified participant.
     /// </summary>
     /// <param name="callId">The active call ID.</param>
+    /// <param name="includePolicy">Whether to return the policy wrapper including <c>iceTransportPolicy</c>.</param>
     /// <returns>ICE server configuration for the verified endpoint.</returns>
     [HttpGet("{callId:guid}/Ice")]
-    public IActionResult Ice(Guid callId)
+    public IActionResult Ice(Guid callId, [FromQuery] bool includePolicy = false)
     {
         if (!TryIdentify(out _, out var endpoint, out var failure))
         {
             return failure!;
         }
 
-        return _store.TryGetIceLease(endpoint, callId, out bool initiator, out var expires)
-            ? new JsonResult(_options.Issue(callId, initiator, expires), JsonSerializerOptions.Web)
-            : NotFound();
+        if (!_store.TryGetIceLease(endpoint, callId, out bool initiator, out var expires))
+        {
+            return NotFound();
+        }
+
+        if (!_options.TryIssue(callId, initiator, expires, out var iceConfiguration) || iceConfiguration is null)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "TURN relay-only mode requires configured TURN relay URLs and a valid secret file.");
+        }
+
+        if (_options.RelayOnly && !includePolicy)
+        {
+            return Conflict("Relay-only ICE policy requires a compatible client.");
+        }
+
+        return includePolicy
+            ? new JsonResult(iceConfiguration, JsonSerializerOptions.Web)
+            : new JsonResult(iceConfiguration.IceServers, JsonSerializerOptions.Web);
     }
 
     private bool TryIdentify(out JellyChatCaller caller, out JellyChatCallEndpoint endpoint, out IActionResult? failure)

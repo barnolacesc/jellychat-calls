@@ -30,10 +30,10 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     }
 
     /// <inheritdoc />
-    public override string Name => "JellyChat";
+    public override string Name => "JellyChat Calls";
 
     /// <inheritdoc />
-    public override Guid Id => Guid.Parse("a69744cc-2281-48bf-adef-8e451a16ff71");
+    public override Guid Id => Guid.Parse("8cad27a9-36a6-4fa4-82a9-95a77ecf9ee8");
 
     /// <summary>
     /// Gets the current plugin instance.

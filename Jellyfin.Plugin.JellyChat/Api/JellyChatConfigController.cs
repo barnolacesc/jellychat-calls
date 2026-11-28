@@ -27,6 +27,7 @@ public class JellyChatConfigController : ControllerBase
         var configuration = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         var result = JellyChatClientConfig.From(configuration);
         result.CallsEnabled = calls.Enabled;
+        result.TurnRelayOnly = calls.Enabled && calls.RelayOnly;
         return Ok(result);
     }
 }

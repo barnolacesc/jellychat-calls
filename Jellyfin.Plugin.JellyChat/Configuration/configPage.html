@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>JellyChat</title>
+    <title>JellyChat Calls</title>
 </head>
 <body>
     <div id="JellyChatConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
@@ -58,7 +58,7 @@
             @media (max-width: 860px) { #JellyChatConfigPage .jc-grid { grid-template-columns: 1fr; } #JellyChatConfigPage .jc-cards { grid-template-columns: 1fr; } }
         </style>
         <div class="content-primary jc-wrap">
-            <h2>JellyChat</h2>
+            <h2>JellyChat Calls</h2>
             <div class="jc-tabs" role="tablist">
                 <button class="jc-tab" role="tab" type="button" data-pane="theme" aria-selected="true">Theme</button>
                 <button class="jc-tab" role="tab" type="button" data-pane="behavior" aria-selected="false">Behavior</button>
@@ -112,17 +112,23 @@
 
                 <section class="jc-pane" data-pane="calls" hidden>
                     <h3>Video calling</h3>
-                    <p class="jc-note">Off by default. Ordinary SyncPlay chat stays available when calling or TURN is disabled. Environment variables (<code>JELLYCHAT_CALLS_ENABLED</code>, <code>JELLYCHAT_TURN_URLS</code>, <code>JELLYCHAT_TURN_SECRET_FILE</code>) take precedence when set.</p>
+                    <p class="jc-note">Off by default. Ordinary SyncPlay chat stays available when calling, STUN, or TURN is disabled. Environment variables (<code>JELLYCHAT_CALLS_ENABLED</code>, <code>JELLYCHAT_STUN_URLS</code>, <code>JELLYCHAT_TURN_URLS</code>, <code>JELLYCHAT_TURN_SECRET_FILE</code>, <code>JELLYCHAT_TURN_RELAY_ONLY</code>) take precedence when set.</p>
                     <div class="jc-row"><span>Enable two-person video calls<small>Lets SyncPlay members invite each other to a two-person WebRTC call.</small></span><div class="jc-seg" data-field="CallsEnabled"><button type="button" data-v="false">Off</button><button type="button" data-v="true">On</button></div></div>
+                    <h3>STUN servers (optional)</h3>
+                    <div class="jc-row">
+                        <span>STUN URLs<small>Optional. Up to 4 comma- or newline-separated <code>stun:</code> or <code>stuns:</code> endpoints (no hardcoded defaults). Ignored when TURN relay-only is on.</small></span>
+                        <div class="jc-field"><textarea id="JellyChatStunUrls" class="jc-urls" spellcheck="false" aria-label="STUN server URLs" placeholder="stun:stun.example.net:3478"></textarea></div>
+                    </div>
                     <h3>TURN relay (optional)</h3>
                     <div class="jc-row">
-                        <span>Relay URLs<small>Up to 4 comma- or newline-separated <code>turn:</code> or <code>turns:</code> endpoints. Leave blank for direct ICE only.</small></span>
+                        <span>Relay URLs<small>Up to 4 comma- or newline-separated <code>turn:</code> or <code>turns:</code> endpoints. Leave blank for direct or STUN ICE only.</small></span>
                         <div class="jc-field"><textarea id="JellyChatTurnUrls" class="jc-urls" spellcheck="false" aria-label="TURN relay URLs" placeholder="turn:turn.example.com:3478?transport=udp"></textarea></div>
                     </div>
                     <div class="jc-row">
                         <span>Secret file path<small>Optional path on the Jellyfin server to a mounted Coturn static-auth-secret file (at least 32 characters). Overridden by <code>JELLYCHAT_TURN_SECRET_FILE</code> when set.</small></span>
                         <div class="jc-field"><input id="JellyChatTurnSecretFile" type="text" spellcheck="false" autocomplete="off" aria-label="TURN secret file path"></div>
                     </div>
+                    <div class="jc-row"><span>TURN relay-only<small>Forces relay-only ICE transport with no direct or STUN fallback. Calls fail closed unless valid TURN URLs and a secret file are configured.</small></span><div class="jc-seg" data-field="TurnRelayOnly"><button type="button" data-v="false">Off</button><button type="button" data-v="true">On</button></div></div>
                 </section>
 
                 <section class="jc-pane" data-pane="advanced" hidden>
@@ -142,7 +148,7 @@
         </div>
         <script type="text/javascript">
             (function () {
-                var pluginId = 'a69744cc-2281-48bf-adef-8e451a16ff71';
+                var pluginId = '8cad27a9-36a6-4fa4-82a9-95a77ecf9ee8';
                 var base = { violet: { CustomAccent: '#8b7cf6', CustomBackground: '#14151a', CustomSurface: '#1c1e25', CustomText: '#eceef4' }, glass: { CustomAccent: '#ffffff', CustomBackground: '#0e1016', CustomSurface: '#2b2d34', CustomText: '#f4f6fb' } };
                 var state = {};
                 var touched = {};
@@ -219,7 +225,7 @@
                             DefaultMessageStyle: config.DefaultMessageStyle || 'bubbles', DefaultAutoHide: config.DefaultAutoHide !== false, ShortcutEnabled: config.ShortcutEnabled !== false,
                             AllowUserAppearance: config.AllowUserAppearance !== false, CustomBase: config.CustomBase || 'violet', CustomCorners: config.CustomCorners || 'soft',
                             CustomGlass: parseBool(config.CustomGlass), CustomGlassBlur: typeof config.CustomGlassBlur === 'number' ? config.CustomGlassBlur : 20,
-                            CallsEnabled: parseBool(config.CallsEnabled)
+                            CallsEnabled: parseBool(config.CallsEnabled), TurnRelayOnly: parseBool(config.TurnRelayOnly)
                         };
                         touched = {};
                         saved = {};
@@ -230,6 +236,7 @@
                         });
                         $('#JellyChatBlur').value = state.CustomGlassBlur;
                         $('#JellyChatCustomCss').value = config.CustomCss || '';
+                        $('#JellyChatStunUrls').value = config.StunUrls || '';
                         $('#JellyChatTurnUrls').value = config.TurnUrls || '';
                         $('#JellyChatTurnSecretFile').value = config.TurnSecretFile || '';
                         $('#JellyChatSaveStatus').textContent = '';
@@ -237,7 +244,7 @@
                         Dashboard.hideLoadingMsg();
                     }).catch(function () {
                         Dashboard.hideLoadingMsg();
-                        $('#JellyChatSaveStatus').textContent = 'Could not load JellyChat settings.';
+                        $('#JellyChatSaveStatus').textContent = 'Could not load JellyChat Calls settings.';
                     });
                 });
 
@@ -250,6 +257,7 @@
                             config[key] = touched[key] ? $('[data-color="' + key + '"]').value : (saved[key] || '');
                         });
                         config.CustomCss = $('#JellyChatCustomCss').value;
+                        config.StunUrls = $('#JellyChatStunUrls').value;
                         config.TurnUrls = $('#JellyChatTurnUrls').value;
                         config.TurnSecretFile = $('#JellyChatTurnSecretFile').value.trim();
                         config.SchemaVersion = Math.max(config.SchemaVersion || 0, 3);
@@ -259,7 +267,7 @@
                         $('#JellyChatSaveStatus').textContent = 'Saved. Reload Jellyfin Web to see the new look.';
                     }).catch(function () {
                         Dashboard.hideLoadingMsg();
-                        $('#JellyChatSaveStatus').textContent = 'Could not save JellyChat settings.';
+                        $('#JellyChatSaveStatus').textContent = 'Could not save JellyChat Calls settings.';
                     });
                     return false;
                 });

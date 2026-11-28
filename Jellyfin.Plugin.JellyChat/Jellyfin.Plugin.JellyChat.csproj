@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Jellyfin.Plugin.JellyChat</RootNamespace>
-    <AssemblyName>Jellyfin.Plugin.JellyChat</AssemblyName>
+    <AssemblyName>Jellyfin.Plugin.JellyChatCalls</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Nullable>enable</Nullable>

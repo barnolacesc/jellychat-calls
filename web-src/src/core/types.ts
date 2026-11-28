@@ -6,6 +6,7 @@ export type MessageStyle = "bubbles" | "flat";
 
 export type ServerConfig = {
   callsEnabled: boolean;
+  turnRelayOnly: boolean;
   theme: Theme;
   layout: Layout;
   messageSide: Side;

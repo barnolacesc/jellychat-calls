@@ -10,6 +10,7 @@ export type CaptureScope = "media" | MediaKind;
 export type CaptureIssue = "permission-denied" | "failed";
 export type CallDeviceSelection = { audio?: string; video?: string };
 export type CallClientOptions = {
+  requireRelay?: boolean;
   recoveryGraceMs?: number;
   iceDisconnectGraceMs?: number;
   pollRetryBaseMs?: number;
@@ -67,14 +68,47 @@ export function classifyCaptureError(error: unknown, scope: CaptureScope = "medi
   return { issue: "failed", status: fallbackCallActionStatus };
 }
 
-export function iceConfiguration(route: CallRoute, servers: RTCIceServer[]): RTCConfiguration {
+export function iceConfiguration(route: CallRoute, servers: RTCIceServer[], requireRelay = false): RTCConfiguration {
+  if (requireRelay && route === "direct") {
+    throw new Error("Direct ICE is disabled when TURN relay-only is required.");
+  }
   if (route === "direct") return { iceServers: [] };
-  if (route === "auto") return { iceServers: servers };
-  const urls = (value: string | string[]) => (Array.isArray(value) ? value : [value]).filter(url =>
-    route === "relay-tls" ? url.startsWith("turns:") : url.startsWith("turn:") && url.endsWith("transport=udp"));
+  if (route === "auto" && !requireRelay) return { iceServers: servers };
+  const urls = (value: string | string[]) => (Array.isArray(value) ? value : [value]).filter(url => {
+    if (route === "relay-tls") return url.startsWith("turns:");
+    if (route === "relay-udp") return url.startsWith("turn:") && url.endsWith("transport=udp");
+    return url.startsWith("turn:") || url.startsWith("turns:");
+  });
   const matching = servers.map(server => ({ ...server, urls: urls(server.urls) })).filter(server => server.urls.length > 0);
   if (matching.length === 0) throw new Error("The requested TURN transport is unavailable.");
   return { iceServers: matching, iceTransportPolicy: "relay" };
+}
+
+export function parseIceResponse(raw: unknown, requireRelay = false): { servers: RTCIceServer[]; relayOnly: boolean } {
+  if (Array.isArray(raw)) {
+    if (requireRelay) {
+      throw new Error("Server did not confirm relay-only ICE policy.");
+    }
+    return { servers: raw as RTCIceServer[], relayOnly: false };
+  }
+  if (!raw || typeof raw !== "object") {
+    throw new Error("Invalid ICE server configuration.");
+  }
+  const source = raw as { iceServers?: unknown; iceTransportPolicy?: unknown };
+  if (!Array.isArray(source.iceServers)) {
+    throw new Error("Invalid ICE server configuration.");
+  }
+  const policy = source.iceTransportPolicy;
+  if (policy !== undefined && policy !== "all" && policy !== "relay") {
+    throw new Error("Invalid ICE transport policy.");
+  }
+  if (requireRelay && policy !== "relay") {
+    throw new Error("Server did not confirm relay-only ICE policy.");
+  }
+  return {
+    servers: source.iceServers as RTCIceServer[],
+    relayOnly: requireRelay || policy === "relay"
+  };
 }
 
 export function parseTurnExpiryMs(servers: RTCIceServer[]): number | null {
@@ -101,6 +135,7 @@ export class CallClient {
   private readonly pollStallTimeoutMs: number;
   private readonly turnRenewFraction: number;
   private readonly turnRenewFallbackMs: number;
+  private readonly requireRelay: boolean;
   private readonly now: () => number;
   private pc: RTCPeerConnection | null = null;
   private senders: Partial<Record<MediaKind, RTCRtpSender>> = {};
@@ -115,6 +150,7 @@ export class CallClient {
   private readonly tracks = new Set<MediaStreamTrack>();
   private activeOperation = false;
   private activeRoute: CallRoute = "auto";
+  private relayEnforced = false;
   private selectedDevices: CallDeviceSelection = {};
   private latestServers: RTCIceServer[] = [];
   private nextTurnRenewAt = 0;
@@ -135,6 +171,8 @@ export class CallClient {
   private draining = false;
 
   constructor(private readonly onChange: (state: CallState) => void, options: CallClientOptions = {}) {
+    this.requireRelay = options.requireRelay ?? false;
+    this.relayEnforced = this.requireRelay;
     this.recoveryGraceMs = options.recoveryGraceMs ?? defaultRecoveryGraceMs;
     this.iceDisconnectGraceMs = options.iceDisconnectGraceMs ?? defaultIceDisconnectGraceMs;
     this.pollRetryBaseMs = options.pollRetryBaseMs ?? defaultPollRetryBaseMs;
@@ -297,10 +335,13 @@ export class CallClient {
       }
       media.getTracks().forEach(track => this.tracks.add(track));
       try {
-        const servers = route === "direct" ? [] : await request(`${path}/${call.id}/Ice`) as RTCIceServer[];
+        if (route === "direct" && this.relayEnforced) {
+          throw new Error("Direct ICE is disabled when TURN relay-only is required.");
+        }
+        const servers = route === "direct" ? [] : await this.fetchIceConfiguration(call.id);
         if (generation !== this.generation || this.stop.signal.aborted) return;
         this.latestServers = servers;
-        const pc = this.createPeer(call, iceConfiguration(route, servers), media);
+        const pc = this.createPeer(call, iceConfiguration(route, servers, this.relayEnforced), media);
         const callGeneration = Math.max(1, call.generation ?? this.serverGeneration);
         this.localGeneration = callGeneration;
         this.serverGeneration = callGeneration;
@@ -613,13 +654,20 @@ export class CallClient {
     this.sendDescription(call.id, pc, targetGeneration);
   }
 
+  private async fetchIceConfiguration(callId: string): Promise<RTCIceServer[]> {
+    const raw = await request(`${path}/${callId}/Ice`, { query: { includePolicy: "true" } });
+    const parsed = parseIceResponse(raw, this.relayEnforced);
+    this.relayEnforced = this.relayEnforced || parsed.relayOnly;
+    return parsed.servers;
+  }
+
   private async refreshIceServers(call: Call, pc: RTCPeerConnection): Promise<boolean> {
-    if (this.activeRoute === "direct") return true;
+    if (this.activeRoute === "direct" && !this.relayEnforced) return true;
     try {
-      const servers = await request(`${path}/${call.id}/Ice`) as RTCIceServer[];
+      const servers = await this.fetchIceConfiguration(call.id);
       if (this.pc !== pc || this.stop.signal.aborted) return false;
       this.latestServers = servers;
-      pc.setConfiguration?.(iceConfiguration(this.activeRoute, servers));
+      pc.setConfiguration?.(iceConfiguration(this.activeRoute, servers, this.relayEnforced));
       this.scheduleTurnRenewal(call, servers, pc);
       return true;
     } catch (error) {
@@ -628,13 +676,21 @@ export class CallClient {
         this.update({ call: null, peers: [], status: "Call connection closed." });
         return false;
       }
+      if (this.relayEnforced) {
+        try {
+          iceConfiguration(this.activeRoute, this.latestServers, true);
+          return true;
+        } catch {
+          return false;
+        }
+      }
       return this.latestServers.length > 0 || this.activeRoute === "auto";
     }
   }
 
   private scheduleTurnRenewal(call: Call, servers: RTCIceServer[], pc: RTCPeerConnection): void {
     this.clearTurnRenewalTimer();
-    if (this.activeRoute === "direct" || servers.length === 0 || this.pc !== pc || this.stop.signal.aborted) return;
+    if ((this.activeRoute === "direct" && !this.relayEnforced) || servers.length === 0 || this.pc !== pc || this.stop.signal.aborted) return;
     const expiryMs = parseTurnExpiryMs(servers);
     const now = this.now();
     let delayMs: number;
@@ -652,15 +708,15 @@ export class CallClient {
   }
 
   private async renewTurnCredentials(call: Call, pc: RTCPeerConnection): Promise<void> {
-    if (this.pc !== pc || this.state.call?.id !== call.id || this.stop.signal.aborted || this.activeRoute === "direct" || this.renewingTurn) return;
+    if (this.pc !== pc || this.state.call?.id !== call.id || this.stop.signal.aborted || (this.activeRoute === "direct" && !this.relayEnforced) || this.renewingTurn) return;
     this.renewingTurn = true;
     try {
-      const servers = await request(`${path}/${call.id}/Ice`) as RTCIceServer[];
+      const servers = await this.fetchIceConfiguration(call.id);
       if (this.pc !== pc || this.stop.signal.aborted) return;
       this.latestServers = servers;
-      pc.setConfiguration?.(iceConfiguration(this.activeRoute, servers));
+      pc.setConfiguration?.(iceConfiguration(this.activeRoute, servers, this.relayEnforced));
       this.scheduleTurnRenewal(call, servers, pc);
-      const needsRelayRollover = this.activeRoute === "relay-udp" || this.activeRoute === "relay-tls" || await this.isUsingRelay(pc);
+      const needsRelayRollover = this.relayEnforced || this.activeRoute === "relay-udp" || this.activeRoute === "relay-tls" || await this.isUsingRelay(pc);
       if (needsRelayRollover && this.pc === pc && pc.connectionState === "connected" && !this.restartingIce) {
         await this.requestIceRestart(call, pc, true);
       }
@@ -859,6 +915,7 @@ export class CallClient {
     this.remoteIce = [];
     this.localIce = [];
     this.activeRoute = "auto";
+    this.relayEnforced = this.requireRelay;
     this.selectedDevices = {};
     this.latestServers = [];
     this.nextTurnRenewAt = 0;
