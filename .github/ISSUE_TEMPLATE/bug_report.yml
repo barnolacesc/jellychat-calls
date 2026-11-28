@@ -78,7 +78,7 @@ body:
         Client (Jellyfin Web, Jellyfin Desktop, Jellium, mobile browser, other):
         Browser, OS, and version:
         HTTPS enabled? (yes/no):
-        TURN configured? (yes/no, no secrets or real domains):
+        STUN / TURN / Relay-only configured? (yes/no, no secrets or real domains):
         Custom CSS or other web plugins installed:
       render: markdown
     validations:

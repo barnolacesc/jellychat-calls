@@ -9,17 +9,17 @@ Only the latest release of **JellyChat Calls** receives security fixes. JellyCha
 If you find a security problem, **do not open a public GitHub issue** or share exploit details publicly.
 
 > [!NOTE]
-> **GitHub Private Vulnerability Reporting is pending manual repository setup.**
-> Once Private Vulnerability Reporting (GitHub Security Advisories) is manually enabled on the repository, submit reports privately at `<PLACEHOLDER_SECURITY_ADVISORY_URL>` (for example `https://example.invalid/<owner>/<repo>/security/advisories/new` after replacing with the published repository URL). Until that setup is complete, do not post sensitive findings in public issues or discussions.
+> **Approved GitHub Private Vulnerability Reporting is pending manual repository setup.**
+> Once GitHub Private Vulnerability Reporting (Security Advisories) is manually enabled on the repository, submit reports privately via that repository advisory form (`<PLACEHOLDER_SECURITY_ADVISORY_URL>`). No personal email addresses or external domains are used here; until Private Vulnerability Reporting is live, do not post sensitive findings in public issues or discussions.
 
 When reporting privately, include:
 
-- the affected route, setting, or component (for example `/JellyChat/Calls`, `/JellyChat/Room`, `/JellyChat/Events`, or TURN credential issuance)
+- the affected route, setting, or component (for example `/JellyChat/Calls`, `/JellyChat/Room`, `/JellyChat/Events`, `TurnRelayOnly`, or TURN credential issuance)
 - minimal reproduction steps using test accounts and non-production data
-- expected impact (for example cross-room signaling/message exposure, session impersonation, or TURN secret/relay abuse)
+- expected impact (for example cross-room signaling/message exposure, session impersonation, fail-closed bypass, or TURN secret/relay abuse)
 - any suggested mitigation
 
-Do not include real server domains, personal emails, tokens, passwords, cookies, or TURN static secrets in reports.
+Do not include real server domains, email addresses, tokens, passwords, cookies, or TURN static secrets in reports.
 
 ## Response goals
 

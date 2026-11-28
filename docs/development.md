@@ -1,16 +1,16 @@
 # Development
 
-JellyChat Calls is a .NET 10 Jellyfin server plugin (targeting the Jellyfin `12.0.0.0` ABI) with an injected React frontend for Jellyfin Web.
+JellyChat Calls is a .NET 10 Jellyfin server plugin (distinct plugin GUID `8cad27a9-36a6-4fa4-82a9-95a77ecf9ee8`, assembly `Jellyfin.Plugin.JellyChatCalls`, targeting the Jellyfin `12.0.0.0` ABI) with an injected React frontend for Jellyfin Web.
 
 ## Repo Layout
 
 - `Jellyfin.Plugin.JellyChat/`: .NET plugin project, API controllers, plugin configuration, embedded web assets, and Jellyfin Web injection middleware.
 - `Jellyfin.Plugin.JellyChat/Api/`: `/JellyChat/Sync`, `/JellyChat/Events`, `/JellyChat/Room`, `/JellyChat/Config`, `/JellyChat/Assets/*`, and `/JellyChat/Calls*` APIs.
-- `Jellyfin.Plugin.JellyChat/Infrastructure/`: in-memory room and call stores, authoritative SyncPlay resolution, TURN options/HMAC credential issuer, asset provider, and web injection startup/middleware.
-- `Jellyfin.Plugin.JellyChat.Tests/`: room lifecycle, ownership, password, access-control, call state, and TURN options tests.
+- `Jellyfin.Plugin.JellyChat/Infrastructure/`: in-memory room and call stores, authoritative SyncPlay resolution, STUN/TURN options and HMAC credential issuer, asset provider, and web injection startup/middleware.
+- `Jellyfin.Plugin.JellyChat.Tests/`: room lifecycle, ownership, password, access-control, call state, and ICE/TURN options tests.
 - `Jellyfin.Plugin.JellyChat/Web/`: generated `jellychat.css` and `jellychat.js` served by the plugin.
 - `web-src/`: React/Vite/TypeScript source for the injected Jellyfin Web client.
-- `scripts/deploy-dev.sh`: debug publish and copy into a Jellyfin plugin folder.
+- `scripts/deploy-dev.sh`: debug publish and copy into a throwaway Jellyfin plugin folder.
 - `scripts/release-notes.mjs`: release notes built from merged PR titles.
 - `scripts/screenshots.mjs`: hand-run screenshots against a throwaway Jellyfin.
 - `docs/`: project documentation for calling/TURN, development, release, and troubleshooting.
@@ -60,30 +60,34 @@ For debug builds:
 dotnet publish Jellyfin.Plugin.JellyChat.sln -c Debug
 ```
 
-## Local Dev Deploy
+## Disposable Dev Deploy & Tooling
 
-From the repository root, point the script at the `JellyChat` folder inside a throwaway Jellyfin's plugin directory (and make sure any previous `itsmeares/jellychat` installation is removed first):
+Deploy only to a throwaway Jellyfin instance with test users and synthetic test media (for example `jellyfin/jellyfin:12.4` in an isolated Docker network). Ensure any original `itsmeares/jellychat` installation is removed first; coexistence is unsupported.
 
 ```bash
-PLUGIN_DIR="/path/to/throwaway-jellyfin/config/plugins/JellyChat" ./scripts/deploy-dev.sh
+PLUGIN_DIR="/path/to/throwaway-jellyfin/config/plugins/JellyChatCalls" ./scripts/deploy-dev.sh
 ```
 
-or at the Jellyfin data folder:
+or point at the Jellyfin data folder:
 
 ```bash
 JELLYFIN_DATA_DIR="/path/to/throwaway-jellyfin/config" ./scripts/deploy-dev.sh
 ```
 
-The script publishes Debug output to `out/debug/` and copies it into the plugin folder. It uses `dotnet` when installed, and otherwise builds the web assets with npm and publishes in the `mcr.microsoft.com/dotnet/sdk:10.0` container with `-p:SkipWebBuild=true`.
+The script publishes Debug output to `out/debug/` and copies it into the target plugin folder. It uses `dotnet` when installed, and otherwise builds the web assets with npm and publishes in the `mcr.microsoft.com/dotnet/sdk:10.0` container with `-p:SkipWebBuild=true`.
 
-Restart Jellyfin after each deploy.
+- **Disposable Caddy & optional Coturn:** For local WebRTC testing that needs HTTPS (`getUserMedia` secure context) or relay verification, run a temporary Caddy HTTPS proxy and/or an optional Coturn container strictly as disposable dev tooling on an isolated test network. Do not treat them as required product infrastructure.
+- Restart the throwaway Jellyfin container after each deploy and remove all temporary containers, volumes, and secrets when finished.
 
 ## Useful Debug Commands
 
 Build and test checks:
 
 ```bash
-cd web-src && npm ci && npm test && npm run build && cd ..
+cd web-src
+npm test
+npm run build
+cd ..
 node --test scripts/release-notes.test.mjs
 dotnet test Jellyfin.Plugin.JellyChat.sln -c Release
 git diff --check
@@ -142,7 +146,7 @@ PUT    /JellyChat/Room/Password
 DELETE /JellyChat/Room/Password
 ```
 
-When `CallsEnabled` (or `JELLYCHAT_CALLS_ENABLED=true`) is active, two-person call signaling and short-lived TURN credential issuance use:
+When `CallsEnabled` (or `JELLYCHAT_CALLS_ENABLED=true`) is active, two-person call signaling and short-lived ICE/TURN credential issuance use:
 
 ```text
 GET  /JellyChat/Calls

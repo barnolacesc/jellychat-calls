@@ -2,7 +2,7 @@ blank_issues_enabled: false
 contact_links:
   - name: Contribution guide (placeholder link)
     url: https://example.invalid/jellychat-calls/contributing-placeholder
-    about: See .github/CONTRIBUTING.md in this repository for setup, testing, and PR guidelines. Update this URL once the public repository URL is finalized.
+    about: See .github/CONTRIBUTING.md and CODE_OF_CONDUCT.md in this repository for setup, testing, community standards, and PR guidelines. Update this URL once the public repository URL is finalized.
   - name: Security reporting (private advisory pending manual setup)
     url: https://example.invalid/jellychat-calls/security-advisory-pending-manual-setup
-    about: GitHub Private Vulnerability Reporting is pending manual setup. See .github/SECURITY.md and never post vulnerabilities in public issues.
+    about: Approved GitHub Private Vulnerability Reporting is pending manual setup. See .github/SECURITY.md and never post vulnerabilities in public issues.

@@ -7,8 +7,8 @@ These files are **unverified reference templates** for pairing [JellyChat Calls]
 - [Kubernetes (generic manifests)](kubernetes/coturn-manifests.yaml)
 
 > [!WARNING]
-> **Not required & not deployment-tested:**
-> - **Optional:** JellyChat Calls requires **no** TURN server, reverse proxy, or Kubernetes cluster for chat, signaling, or direct LAN/permissive-NAT calls.
+> **Dev tooling / optional external relay only — not live-deployment-tested:**
+> - **Not required:** JellyChat Calls requires **no** TURN server, reverse proxy, or Kubernetes cluster for chat, signaling, or direct LAN/permissive-NAT calls. In local development, disposable Caddy and optional Coturn containers are dev tooling only, not personal or production infrastructure.
 > - **Reference only:** None of these deployment templates have been tested against live hosts or a cluster. Validate image digests, TLS certificates, NAT mappings, firewall rules, and CNI `NetworkPolicy` enforcement in your own environment before exposing anything to the internet.
 
 ## 1. Generate a shared secret file
@@ -39,9 +39,11 @@ Always verify and pin the immutable `sha256` digest from an upstream registry yo
 
 ## 3. Configure JellyChat Calls
 
-In **Dashboard -> Plugins -> JellyChat -> Calls**:
+In **Dashboard -> Plugins -> JellyChat -> Calls** (or via environment variables):
 
-- **Enable two-person video calls:** `On` (or `JELLYCHAT_CALLS_ENABLED=true`)
+- **Enable two-person video calls (`CallsEnabled` / `JELLYCHAT_CALLS_ENABLED`):** `On` (`true`)
+- **STUN URLs (`StunUrls` / `JELLYCHAT_STUN_URLS`):** Optional (leave blank when using `TurnRelayOnly`, as relay-only mode does not use STUN/direct candidates)
+- **Relay-only mode (`TurnRelayOnly` / `JELLYCHAT_TURN_RELAY_ONLY`):** `On` (`true`) to force `iceTransportPolicy: "relay"` (fails closed if `TurnUrls` or `TurnSecretFile` is missing/unreadable/invalid), or `Off` (`false`) to allow direct/STUN fallback
 - **Relay URLs (`TurnUrls` / `JELLYCHAT_TURN_URLS`):**
 
 ```text

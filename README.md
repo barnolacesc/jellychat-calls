@@ -6,7 +6,7 @@
 
 Two-person WebRTC video calling and room chat for Jellyfin 12 SyncPlay watch parties. JellyChat Calls runs inside Jellyfin, uses the SyncPlay group as the room, and requires no extra signaling server, database, reverse proxy, or Kubernetes cluster.
 
-JellyChat Calls is an independent GPLv3 derivative of [`itsmeares/jellychat`](https://github.com/itsmeares/jellychat).
+JellyChat Calls is an independent GPLv3 derivative of [`itsmeares/jellychat`](https://github.com/itsmeares/jellychat) with its own plugin identity (GUID `8cad27a9-36a6-4fa4-82a9-95a77ecf9ee8`, assembly `Jellyfin.Plugin.JellyChatCalls`) while keeping the existing `/JellyChat/*` HTTP routes and `/JellyChat/Assets/*` assets.
 
 | Violet, docked (chat UI) | Glass, floating (chat UI) |
 | --- | --- |
@@ -14,62 +14,61 @@ JellyChat Calls is an independent GPLv3 derivative of [`itsmeares/jellychat`](ht
 
 Film: "Big Buck Bunny", (c) 2008 Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
-> **Call screenshots pending:** Video call UI screenshots will be linked here after they are captured from an independently verified, clean disposable run using `scripts/screenshots.mjs`.
+### Video calls (synthetic lab preview)
+
+![Jellyfin Web SyncPlay playback of a synthetic test stream with the docked JellyChat Calls panel on the right and a connected two-person picture-in-picture call overlay in the top-left corner](assets/calls-lab.png)
+
+*Captured in a disposable Jellyfin 12.4 Chromium lab session using synthetic media.*
+
+Quick navigation: [Install, Upgrade & Rollback](#install-upgrade-and-rollback) · [Compatibility](#compatibility-and-verification-scope) · [Calls & TURN Setup](docs/calls.md) · [Generic Coturn Examples](examples/coturn/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Phase 5 Publication Checklist](docs/phase5-publication-checklist.md)
 
 ## Features
 
-- **Opt-in two-person video calls (off by default):**
+- **Opt-in two-person video calls (`CallsEnabled` off by default; chat-only behavior unchanged):**
   - Invite another active participant in your SyncPlay room from the chat header's video button.
   - Explicit recipient accept/decline and explicit pre-capture device selection before camera or microphone access is requested.
   - Draggable, corner-snapping, collapsible picture-in-picture overlay with independent call and movie volume/mute controls.
   - Built-in signaling over `/JellyChat/Calls` in server memory (no external signaling service or extra port).
-  - Optional server-configured Coturn TURN relay support via mounted secret file (`TurnUrls` + `TurnSecretFile` or environment variables), issuing short-lived HMAC credentials only after a call is accepted.
-  - **Planned in parallel:** optional STUN server configuration and relay-only ICE mode (`iceTransportPolicy: "relay"`) alongside server secret-file TURN.
+  - Implemented admin ICE/TURN controls: optional STUN (`StunUrls`), optional Coturn TURN relay via server-mounted secret file (`TurnUrls` + `TurnSecretFile`), and relay-only ICE (`TurnRelayOnly`, which **fails closed** when valid TURN relay URLs and a readable secret file are not configured).
 - **SyncPlay room chat:**
   - Replies, copy, jump-to-original, typing indicators, quick floating emoji reactions, searchable emoji picker, favorites, and playback activity rows.
   - Violet, Glass, and admin Custom themes; docked or floating layouts; `C` keyboard shortcut; per-room owner password; responsive desktop, tablet, and phone layouts.
 
-## Replacing original JellyChat
+## Install, Upgrade, and Rollback
 
 > [!IMPORTANT]
 > **Uninstall original `itsmeares/jellychat` before installing JellyChat Calls.**
-> JellyChat Calls uses the same plugin ID, `/JellyChat/*` HTTP routes, and `/JellyChat/Assets/*` asset names (`jellychat.js`, `jellychat.css`). Running both plugins at the same time causes route and asset conflicts.
+> Although JellyChat Calls uses a distinct plugin GUID (`8cad27a9-36a6-4fa4-82a9-95a77ecf9ee8`) and assembly (`Jellyfin.Plugin.JellyChatCalls`), it keeps the existing `/JellyChat/*` HTTP routes and `/JellyChat/Assets/*` names (`jellychat.js`, `jellychat.css`). While the runtime can suppress duplicate frontend injection, **coexistence of both plugins is unsupported**.
 >
-> There is **no automatic migration** of plugin settings or room passwords between separate installations. Before uninstalling the original plugin, back up any Custom CSS or admin settings you want to keep. Room passwords live in memory only and reset when a room empties or Jellyfin restarts.
-
-## Installation
+> **Back up both configurations.** There is **no automatic migration** of plugin settings or room passwords. Before uninstalling or switching, back up your existing plugin XML configuration (and any Custom CSS). Room passwords live in memory only and reset when a room empties or Jellyfin restarts.
 
 > [!NOTE]
-> **No public release URLs yet:** Replace the `<PLACEHOLDER_*>` values below once public repository releases are published.
+> **No real plugin catalog or public release URL yet:** Replace the `<PLACEHOLDER_*>` values below only after a public repository and release catalog are published.
 
-### Repository install (placeholder)
+### Install
 
-Add the plugin repository in Jellyfin:
-
-```text
-Dashboard -> Plugins -> Repositories -> Add
-```
+1. **Remove original JellyChat first (if installed):** Uninstall `JellyChat` (`itsmeares/jellychat`) from **Dashboard -> Plugins** (or remove its plugin folder) and restart Jellyfin.
+2. **Manual install (current):** Download a release ZIP built for Jellyfin `12.x` (`targetAbi: 12.0.0.0`) from `<PLACEHOLDER_RELEASES_URL>` and extract it into a new folder inside your Jellyfin plugins directory (for example `JellyChatCalls`):
 
 ```text
-Repository Name: JellyChat Calls
-Repository URL: <PLACEHOLDER_MANIFEST_URL>
+Windows: C:\ProgramData\Jellyfin\Server\plugins\JellyChatCalls
+Linux:   /var/lib/jellyfin/plugins/JellyChatCalls
+macOS:   ~/.local/share/jellyfin/plugins/JellyChatCalls
 ```
 
-Save the repository, install `JellyChat`, and restart Jellyfin.
+3. **Catalog install (placeholder for future release):** Once a public manifest exists, add `<PLACEHOLDER_MANIFEST_URL>` under **Dashboard -> Plugins -> Repositories -> Add**, install **JellyChat Calls**, and restart Jellyfin.
+4. **Restart Jellyfin** and reload Jellyfin Web in open browsers.
 
-### Manual install
+### Upgrade
 
-Download the release ZIP compatible with Jellyfin `12.x` from `<PLACEHOLDER_RELEASES_URL>`, extract it into a Jellyfin plugin folder named `JellyChat`, then restart Jellyfin.
+- **From original `itsmeares/jellychat`:** Back up your original JellyChat plugin configuration and Custom CSS, uninstall the original plugin, restart Jellyfin, install **JellyChat Calls**, restart Jellyfin, and re-apply your backed-up theme/behavior/CSS settings manually.
+- **Between JellyChat Calls releases:** Back up your plugin configuration XML, replace the files in the `JellyChatCalls` plugin folder (or update via the catalog once published), restart Jellyfin, and reload Jellyfin Web.
 
-Common plugin folder locations include:
+### Rollback
 
-```text
-Windows: C:\ProgramData\Jellyfin\Server\plugins\JellyChat
-Linux:   /var/lib/jellyfin/plugins/JellyChat
-macOS:   ~/.local/share/jellyfin/plugins/JellyChat
-```
-
-Use the plugin directory for your Jellyfin server data path if it differs.
+1. Back up your current JellyChat Calls plugin configuration XML.
+2. Uninstall **JellyChat Calls** in **Dashboard -> Plugins** (or remove its plugin folder) and restart Jellyfin.
+3. Reinstall the prior plugin version (or original `itsmeares/jellychat` if rolling back to it), restore its backed-up configuration XML, restart Jellyfin, and reload Jellyfin Web.
 
 ## Usage
 
@@ -90,50 +89,58 @@ The SyncPlay group creator owns the room and can set, change, or remove a room p
 
 ## Admin settings
 
-Open **Dashboard -> Plugins -> JellyChat**.
+Open **Dashboard -> Plugins -> JellyChat** (or **JellyChat Calls**).
 
 - **Theme.** Choose the default theme (`Violet`, `Glass`, or `Custom`) with live preview.
 - **Behavior.** Default layout, message side, message style, hide-while-watching, `C` shortcut, and **Let users change their look**.
-- **Calls.** **Off by default.** Enable two-person video calls (`CallsEnabled`), optional `turn:` / `turns:` relay URLs (`TurnUrls`, up to 4), and server-side Coturn secret file path (`TurnSecretFile`, at least 32 characters). Environment variables (`JELLYCHAT_CALLS_ENABLED`, `JELLYCHAT_TURN_URLS`, `JELLYCHAT_TURN_SECRET_FILE`) override saved settings when set. See [Calls & TURN Setup](docs/calls.md).
+- **Calls.** **Off by default (`CallsEnabled = false`).** When off, ordinary SyncPlay chat-only behavior is unchanged. Configurable options:
+  - `CallsEnabled` (`JELLYCHAT_CALLS_ENABLED`)
+  - `StunUrls` (`JELLYCHAT_STUN_URLS`) — optional STUN endpoints
+  - `TurnRelayOnly` (`JELLYCHAT_TURN_RELAY_ONLY`) — forces relay-only ICE and fails closed when TURN is missing or invalid
+  - `TurnUrls` (`JELLYCHAT_TURN_URLS`) — up to 4 `turn:` / `turns:` relay URLs
+  - `TurnSecretFile` (`JELLYCHAT_TURN_SECRET_FILE`) — server file path to the Coturn static-auth-secret (at least 32 characters)
+  See [Calls & TURN Setup](docs/calls.md).
 - **Advanced.** Custom CSS loaded after the theme (`--jc-*` variables).
 
 ## Privacy, security, and storage
 
 - **In-memory only:** Chat events (last 200 per room), room passwords, and active call state/signaling stay in Jellyfin server memory only and are discarded when participants leave or the server restarts.
-- **Turn credentials:** When TURN is configured, Jellyfin reads the static secret from `TurnSecretFile` on the server and issues 10-minute HMAC credentials only to verified participants after call acceptance. The secret file itself is never sent to browsers.
-- **Peer IP visibility:** Direct ICE shares IP candidates between call participants. A relay-only ICE option (planned in parallel with optional STUN) will keep peer IPs hidden from each other while still traversing the configured TURN relay; see [Calls & TURN Setup](docs/calls.md) for privacy and topology trade-offs.
+- **TURN credentials:** When TURN is configured, Jellyfin reads the static secret from `TurnSecretFile` on the server and issues 10-minute HMAC credentials only to verified participants after call acceptance. The secret file itself is never sent to browsers.
+- **Peer IP visibility & fail-closed relay:** Direct ICE and `StunUrls` exchange peer IP candidates between participants. Enabling `TurnRelayOnly` configures `iceTransportPolicy: "relay"` so peers do not share host/reflexive IPs with each other, and **fails closed** if `TurnUrls` or `TurnSecretFile` is unavailable (preventing silent fallback to direct peer IPs). Even in relay-only mode, the TURN server observes both peer IP addresses, ports, timestamps, and byte volumes; WebRTC media remains end-to-end encrypted via DTLS-SRTP. See [Calls & TURN Setup](docs/calls.md).
 
-## Compatibility and test scope
+## Compatibility and verification scope
 
 - **Jellyfin server:** Targets the Jellyfin `12.0.0.0` plugin ABI; lab-tested on Jellyfin `12.0` and `12.4`.
-- **Web browsers (lab-tested):** Chromium, Firefox, and Linux WebKit in a lab environment.
-- **Not yet tested:** Physical macOS/iOS Safari and physical two-home (cross-NAT WAN) calls have not been tested yet.
-- **Deployment templates:** The Coturn examples under [examples/coturn/](examples/coturn/README.md) are unverified reference templates and have not been tested on live hosts or a cluster.
+- **Web browsers (lab-tested):** Chromium, Firefox, and Linux WebKit in a local lab environment.
+- **Not yet verified:** No real plugin catalog release, no physical macOS/iOS Safari verification, and no physical two-home (cross-NAT WAN) pilot has been run yet. Verification runs again after this documentation pass.
+- **Dev & deployment templates:** Disposable Caddy (for local HTTPS) and optional Coturn in local test setups are dev tooling only—not personal or production infrastructure. The Coturn examples under [examples/coturn/](examples/coturn/README.md) are unverified reference templates and have not been tested on live hosts or a cluster.
 
 | Client | Support |
 | --- | --- |
 | Jellyfin Web (desktop browsers) | Supported (lab-tested on Chromium, Firefox, Linux WebKit). |
 | Jellyfin Desktop and Jellium | Supported for chat; call behavior depends on the embedded webview's WebRTC/media support. |
-| Tablet and phone browsers | Chat supported (portrait bottom sheet and landscape); WebRTC calls depend on browser media/fullscreen limits. |
+| Tablet and phone browsers | Chat supported (portrait bottom sheet and landscape); WebRTC calls depend on browser media/fullscreen limits and lack physical Safari verification. |
 | Official Jellyfin iOS app | Chat works outside playback only; native video playback does not allow web overlays. |
 
 Other native Jellyfin clients that do not use Jellyfin Web are not targets.
 
 ## Documentation
 
-- [Calls & TURN Setup](docs/calls.md): opt-in call config, packet/port/NAT flow, TLS/quota/privacy/security trade-offs, and platform differences.
+- [Calls & TURN Setup](docs/calls.md): opt-in call config, `StunUrls`/`TurnRelayOnly`/`TurnUrls`/`TurnSecretFile`, packet/port/NAT flow, TLS/quota/privacy/security trade-offs, and platform differences.
 - [TURN Deployment Examples](examples/coturn/README.md): generic Coturn templates for Linux, Docker Compose, and Kubernetes.
-- [Development](docs/development.md): repo layout, frontend build, .NET publish, local deploy, and tests.
+- [Development](docs/development.md): single-repo layout, frontend build, .NET publish, disposable dev deploy, and tests.
 - [Release](docs/release.md): version bump, build, zip packaging, GitHub release asset, and manifest update flow.
-- [Troubleshooting](docs/troubleshooting.md): chat, calls, TURN, reverse proxy checks, and `JellyChat.debug()`.
-- [Contributing](.github/CONTRIBUTING.md): what fits, PR titles, and the checks to run.
+- [Phase 5 Publication Checklist](docs/phase5-publication-checklist.md): candidate private approval, automated checks, real pilot, and repository setup gates before public release.
+- [Troubleshooting](docs/troubleshooting.md): upgrade/rollback conflicts, chat, calls, fail-closed TURN, reverse proxy checks, and `JellyChat.debug()`.
+- [Contributing](.github/CONTRIBUTING.md): scope, PR titles, and the checks to run.
 - [Security](.github/SECURITY.md): vulnerability reporting status and scope.
+- [Code of Conduct](CODE_OF_CONDUCT.md): community standards and enforcement guidelines.
 
 ## Acknowledgements
 
 JellyChat Calls is an independent GPLv3 derivative of [`itsmeares/jellychat`](https://github.com/itsmeares/jellychat).
 
-Upstream JellyChat started as a fork of [`AbhayVAshokan/jellyfin-syncplay-chat`](https://github.com/AbhayVAshokan/jellyfin-syncplay-chat), and added the JellyChat-owned room event backend, React/Vite injected frontend, self-contained Jellyfin Web injection, and responsive layouts. JellyChat Calls builds on that foundation with opt-in two-person WebRTC calling, in-memory call signaling, and optional server-side TURN credential issuance.
+Upstream JellyChat started as a fork of [`AbhayVAshokan/jellyfin-syncplay-chat`](https://github.com/AbhayVAshokan/jellyfin-syncplay-chat), and added the JellyChat-owned room event backend, React/Vite injected frontend, self-contained Jellyfin Web injection, and responsive layouts. JellyChat Calls builds on that foundation with a distinct plugin identity, opt-in two-person WebRTC calling, in-memory call signaling, STUN/TURN options, and fail-closed relay-only policy support.
 
 ## AI-assisted development
 

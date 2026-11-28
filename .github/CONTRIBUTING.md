@@ -1,6 +1,6 @@
 # Contributing
 
-Contributions to **JellyChat Calls** are welcome. Opening a pull request does not create an obligation to merge it.
+Contributions to **JellyChat Calls** are welcome. Opening a pull request does not create an obligation to merge it. All participation is covered by the project [`CODE_OF_CONDUCT.md`](../CODE_OF_CONDUCT.md).
 
 ## Read this first
 
@@ -28,7 +28,7 @@ Please discuss these before opening a pull request:
 
 The PR title becomes its line in the release notes, so write it for people running JellyChat Calls. Start it with `feat`, `fix`, `perf`, `docs`, or `chore`, and an optional area, for example `fix(calls): handle ICE restart on reconnect`. [`docs/release.md`](../docs/release.md#release-notes) lists how titles are grouped.
 
-Explain what changed and why. Name the Jellyfin version and browsers/clients you tested on (and note what was not tested, such as Safari or multi-home WAN setups if applicable). For UI changes, include screenshots from a clean disposable test run only—never include private server details or private QA screenshots.
+Explain what changed and why. Name the Jellyfin version and browsers/clients you tested on (and state what was not tested, such as physical Safari or physical two-home WAN setups if applicable). For UI changes, include screenshots from a clean disposable test run only—never include private server details, credentials, or private QA screenshots.
 
 ## AI-assisted contributions
 
@@ -38,7 +38,7 @@ Do not have an agent open a pull request, write public replies, or answer mainta
 
 ## Development setup
 
-[`docs/development.md`](../docs/development.md) covers the layout, builds, and deploying to a throwaway test Jellyfin. Before opening a pull request, run:
+[`docs/development.md`](../docs/development.md) covers the single-repo layout, builds, and deploying to a throwaway test Jellyfin. Before opening a pull request, run:
 
 ```bash
 cd web-src
@@ -57,4 +57,4 @@ Test against a throwaway Jellyfin with test users and test media, never a server
 ## Issues and security
 
 - Use the GitHub issue forms for bug reports and feature requests.
-- Do not open public issues for security problems. Follow [`SECURITY.md`](./SECURITY.md).
+- Do not open public issues for security problems. Follow [`SECURITY.md`](./SECURITY.md) (approved GitHub Private Vulnerability Reporting is pending manual setup).
