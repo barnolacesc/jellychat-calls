@@ -222,7 +222,9 @@ case "${1:-help}" in
     ensure_subtitle_fixture
     mkdir -p "$state_dir/screenshots"
     chmod 777 "$state_dir/screenshots"
-    compose run --rm --no-deps --build -T calls-browser
+    # The lab CA is public. The state directory and private keys remain owner-only.
+    chmod 644 "$state_dir/lab-tls/ca.crt"
+    compose run --rm --no-deps --build -T calls-browser < "$state_dir/test-users.json"
     ;;
   fixture) make_fixture ;;
   stop) compose down ;;

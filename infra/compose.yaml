@@ -105,6 +105,6 @@ services:
       JELLYCHAT_FIREFOX_ALLOW_PINNED_LAB_BYPASS: "${JELLYCHAT_FIREFOX_ALLOW_PINNED_LAB_BYPASS:-false}"
     volumes:
       - ../tests/browser:/lab-src:ro
-      - ${LAB_STATE_DIR:-../.local}/test-users.json:/lab-test-users.json:ro
       - ${LAB_STATE_DIR:-../.local}/lab-tls/ca.crt:/usr/local/share/ca-certificates/jellychat-lab.crt:ro
+      - ${LAB_STATE_DIR:-../.local}/lab-tls/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
       - ${LAB_STATE_DIR:-../.local}/screenshots:/lab-screenshots
