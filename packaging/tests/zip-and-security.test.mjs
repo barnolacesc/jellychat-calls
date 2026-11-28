@@ -90,17 +90,29 @@ test("packagePlugin produces bit-for-bit reproducible ZIPs with root notices, li
     assert.equal(fs.readFileSync(res1.sha256Path, "utf8"), `${actualSha256}  ${res1.zipName}\n`);
     assert.equal(fs.readFileSync(res1.md5Path, "utf8"), `${actualMd5}  ${res1.zipName}\n`);
 
+    const expectedMitNotices = [
+      "licenses/MIT-AbhayVAshokan-2026.txt",
+      "licenses/MIT-react-19.2.7.txt",
+      "licenses/MIT-react-dom-19.2.7.txt",
+      "licenses/MIT-scheduler-0.27.0.txt"
+    ];
+
     const entries = new Map(readZipEntries(bytes1).map((e) => [e.name, e.data]));
     assert.ok(entries.has(PLUGIN_ASSEMBLY));
     assert.ok(entries.has("LICENSE"));
     assert.ok(entries.has("ATTRIBUTION.md"));
     assert.ok(entries.has("THIRD_PARTY_NOTICES.md"));
-    assert.ok(entries.has("licenses/GPL-3.0.txt"));
+    assert.ok(!entries.has("licenses/GPL-3.0.txt"), "Root LICENSE is the bundled GPL file; avoid duplicate licenses/GPL-3.0.txt");
+    for (const noticeRel of expectedMitNotices) {
+      assert.ok(entries.has(noticeRel), `Missing bundled notice ${noticeRel}`);
+      assert.equal(Buffer.compare(entries.get(noticeRel), fs.readFileSync(path.join(REPO_ROOT, noticeRel))), 0);
+    }
     assert.ok(entries.has("SOURCE.json"));
     assert.ok(entries.has("meta.json"));
     assert.ok(entries.has("Web/calls.js"));
 
     assert.equal(Buffer.compare(entries.get("LICENSE"), fs.readFileSync(path.join(REPO_ROOT, "LICENSE"))), 0);
+    assert.match(entries.get("LICENSE").toString("utf8"), /GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/);
     assert.equal(Buffer.compare(entries.get("ATTRIBUTION.md"), fs.readFileSync(path.join(REPO_ROOT, "ATTRIBUTION.md"))), 0);
     assert.equal(
       Buffer.compare(entries.get("THIRD_PARTY_NOTICES.md"), fs.readFileSync(path.join(REPO_ROOT, "THIRD_PARTY_NOTICES.md"))),
@@ -111,6 +123,7 @@ test("packagePlugin produces bit-for-bit reproducible ZIPs with root notices, li
     assert.equal(sourceJson.sourceCommit, "e3c57b3000000000000000000000000000000000");
     assert.equal(sourceJson.tag, "calls-v0.1.0-preview.1");
     assert.equal(sourceJson.jellyfinVersion, "0.1.0.3001");
+    assert.deepEqual(sourceJson.noticeFiles, ["LICENSE", "ATTRIBUTION.md", "THIRD_PARTY_NOTICES.md", ...expectedMitNotices]);
 
     const sourceMap = JSON.parse(fs.readFileSync(res1.sourceMapPath, "utf8"));
     assert.equal(sourceMap.artifact.md5, actualMd5);
