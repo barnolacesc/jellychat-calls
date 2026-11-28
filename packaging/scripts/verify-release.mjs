@@ -8,7 +8,7 @@ import { parseSemVer } from "./version.mjs";
 
 const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
 
-export function verifyRelease(directory, semver, commit, expectedZipDigest, { zipOnly = false } = {}) {
+export function verifyRelease(directory, semver, commit, expectedZipDigest, { zipOnly = false, expectedSourceDigest } = {}) {
   assert.match(commit, /^[a-f0-9]{40}$/);
   const version = parseSemVer(semver);
   const baseName = `Jellyfin.Plugin.JellyChatCalls_${version.semver}`;
@@ -30,7 +30,11 @@ export function verifyRelease(directory, semver, commit, expectedZipDigest, { zi
 
   const files = [zipName, `${zipName}.sha256`, `${zipName}.md5`, `${baseName}.source-map.json`];
   if (!zipOnly) {
-    assert.equal(read(`${sourceName}.sha256`).toString().trim(), `${sha256(read(sourceName))}  ${sourceName}`);
+    const sourceDigest = sha256(read(sourceName));
+    assert.equal(read(`${sourceName}.sha256`).toString().trim(), `${sourceDigest}  ${sourceName}`);
+    if (expectedSourceDigest !== undefined) {
+      assert.equal(sourceDigest, expectedSourceDigest, "Source archive digest does not match the build job");
+    }
     files.push(sourceName, `${sourceName}.sha256`);
   }
 
@@ -42,6 +46,6 @@ export function verifyRelease(directory, semver, commit, expectedZipDigest, { zi
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [directory, semver, commit, digest] = process.argv.slice(2);
-  verifyRelease(directory, semver, commit, digest === "--zip-only" ? undefined : digest, { zipOnly: digest === "--zip-only" });
+  const [directory, semver, commit, digest, expectedSourceDigest] = process.argv.slice(2);
+  verifyRelease(directory, semver, commit, digest === "--zip-only" ? undefined : digest, { zipOnly: digest === "--zip-only", expectedSourceDigest });
 }

@@ -100,10 +100,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   assert.equal(process.env.GITHUB_REPOSITORY.toLowerCase(), repository);
   assert.equal(process.env.GITHUB_EVENT_NAME, "workflow_dispatch");
   assert.equal(process.env.GITHUB_REF, "refs/heads/main");
-  const [directory, semver, commit, digest] = process.argv.slice(2);
+  const [directory, semver, commit, digest, expectedSourceDigest] = process.argv.slice(2);
   assert.equal(commit, process.env.GITHUB_SHA);
   assert.match(digest, /^[a-f0-9]{64}$/);
-  const build = verifyRelease(directory, semver, commit, digest);
+  assert.match(expectedSourceDigest, /^[a-f0-9]{64}$/);
+  const build = verifyRelease(directory, semver, commit, digest, { expectedSourceDigest });
   const notes = extractNotesFromChangelog("packaging/CHANGELOG.md", build.semver);
   await publishRelease(githubClient(), build, notes);
 }

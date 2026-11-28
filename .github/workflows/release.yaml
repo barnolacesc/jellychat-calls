@@ -119,6 +119,7 @@ jobs:
       channel: ${{ steps.meta.outputs.channel }}
       tag_name: ${{ steps.meta.outputs.tag_name }}
       zip_name: ${{ steps.package.outputs.zip_name }}
+      source_sha256: ${{ steps.package.outputs.source_sha256 }}
       zip_sha256: ${{ steps.package.outputs.zip_sha256 }}
     steps:
       - name: Checkout Exact Triggering Commit
@@ -227,6 +228,7 @@ jobs:
           {
             echo "zip_name=${ZIP_NAME}"
             echo "zip_sha256=${ZIP_SHA256}"
+            echo "source_sha256=$(cut -d  -f 1 "out/calls-dist/jellychat-calls-${EXPECTED_SEMVER}-source.tar.gz.sha256")"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Upload Byte-Tested Release Artifacts
@@ -287,7 +289,8 @@ jobs:
         env:
           SEMVER: ${{ needs.guarded-build.outputs.semver }}
           ZIP_SHA256: ${{ needs.guarded-build.outputs.zip_sha256 }}
-        run: node packaging/scripts/verify-release.mjs out/calls-dist "${SEMVER}" "${GITHUB_SHA}" "${ZIP_SHA256}"
+          SOURCE_SHA256: ${{ needs.guarded-build.outputs.source_sha256 }}
+        run: node packaging/scripts/verify-release.mjs out/calls-dist "${SEMVER}" "${GITHUB_SHA}" "${ZIP_SHA256}" "${SOURCE_SHA256}"
 
       - name: Attest Build Provenance
         if: vars.CALLS_ATTESTATIONS_ENABLED != 'false'
@@ -303,7 +306,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SEMVER: ${{ needs.guarded-build.outputs.semver }}
           ZIP_SHA256: ${{ needs.guarded-build.outputs.zip_sha256 }}
-        run: node packaging/scripts/publish-release.mjs out/calls-dist "${SEMVER}" "${GITHUB_SHA}" "${ZIP_SHA256}"
+          SOURCE_SHA256: ${{ needs.guarded-build.outputs.source_sha256 }}
+        run: node packaging/scripts/publish-release.mjs out/calls-dist "${SEMVER}" "${GITHUB_SHA}" "${ZIP_SHA256}" "${SOURCE_SHA256}"
 
       - name: Update Public Catalog Behind Approved Release PR (Opt-In Only)
         if: needs.preflight.outputs.catalog_pr_enabled == 'true' && inputs.update_catalog == true
