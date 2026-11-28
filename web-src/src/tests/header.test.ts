@@ -42,4 +42,3 @@ it("styles the header button like the SyncPlay button and shows a Jellyfin-style
     document.body.replaceChildren();
   }
 });
-

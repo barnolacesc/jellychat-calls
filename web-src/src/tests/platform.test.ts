@@ -59,4 +59,3 @@ describe("playback detection", () => {
     expect(isVideoRoute()).toBe(true);
   });
 });
-
