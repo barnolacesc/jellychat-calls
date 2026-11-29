@@ -4,6 +4,13 @@ All notable changes to JellyChat Calls will be documented in this file.
 
 Releases use the namespaced `calls-v<semver>` tag format and map monotonically to 4-part Jellyfin plugin versions.
 
+## [0.1.0-alpha.3](https://github.com/barnolacesc/jellychat-calls/compare/calls-v0.1.0-alpha.2...calls-v0.1.0-alpha.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **release:** verify build digests before publication ([94c2f28](https://github.com/barnolacesc/jellychat-calls/commit/94c2f28239f0cc22ca3b71a66d06d4c560001972))
+
 ## [0.1.0-alpha.2](https://github.com/barnolacesc/jellychat-calls/compare/calls-v0.1.0-alpha.1...calls-v0.1.0-alpha.2) (2026-11-29)
 
 This is an experimental preview for Jellyfin 12.x. Jellyfin displays plugin version `0.1.0.1002`.
