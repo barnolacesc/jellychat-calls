@@ -69,6 +69,8 @@ Restart the container after each deploy. Remove the container, network, volumes,
 
 ## Pull requests and releases
 
+- Open a pull request for every change to `main`. The owner reviews the exact head, addresses review feedback, checks that all required CI and security jobs passed against the current base, and authorizes the squash merge. GitHub requires zero approving reviews for this single-maintainer repository and requires review threads to be resolved.
+- CodeRabbit provides advisory review and Renovate proposes dependency updates through pull requests. Keep protected branch rules, immutable tags, and environment review on the release workflow. A merge and release publication require separate decisions. The owner explicitly approves the protected `calls-release` deployment for a specific version and build commit.
 - The PR title becomes its line in the release notes. Use `feat`, `fix`, `perf`, `docs`, or `chore` with an optional area, for example `fix(calls): handle relay-only ICE failure cleanly`. `docs/release.md` has the grouping rules.
 - Follow `.github/pull_request_template.md`, `.github/CONTRIBUTING.md`, `.github/SECURITY.md`, and `CODE_OF_CONDUCT.md`. End the PR body with the model and agent tool you used.
 - Releases run from the Release workflow on `main`. Never edit versions or `manifest.json` entries by hand.
