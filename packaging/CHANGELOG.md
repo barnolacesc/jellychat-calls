@@ -4,6 +4,14 @@ All notable changes to JellyChat Calls will be documented in this file.
 
 Releases use the namespaced `calls-v<semver>` tag format and map monotonically to 4-part Jellyfin plugin versions.
 
+## [0.1.0-alpha.2](https://github.com/barnolacesc/jellychat-calls/compare/calls-v0.1.0-alpha.1...calls-v0.1.0-alpha.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **calls:** show camera-off avatars and clarify hang-up ([8b4c985](https://github.com/barnolacesc/jellychat-calls/commit/8b4c985189f64f807f2b2f4ff86783ec8a2855c7))
+* **ci:** validate populated Jellyfin catalogs ([#1](https://github.com/barnolacesc/jellychat-calls/issues/1)) ([c5a1505](https://github.com/barnolacesc/jellychat-calls/commit/c5a150504e4d8ed06974a72252749d3b56d51037))
+
 ## [0.1.0-alpha.1]
 
 This is the first **experimental alpha** of JellyChat Calls. It requires **Jellyfin 12.x** (plugin ABI `12.0.0.0`, package version `0.1.0.1001`). Production use is not recommended. The real-world two-home pilot is pending, and TURN over TLS has yet to be verified on physical macOS or iOS Safari devices. [Outstanding runtime image security risks](https://github.com/barnolacesc/jellychat-calls/blob/main/docs/runtime-image-security.md) apply to the documented Jellyfin, Coturn, and Caddy lab images.
