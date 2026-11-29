@@ -69,6 +69,8 @@ Restart the container after each deploy. Remove the container, network, volumes,
 
 ## Pull requests and releases
 
+- Use [`barnolacesc/jellychat-calls`](https://github.com/barnolacesc/jellychat-calls) as the canonical repository. Start feature branches from its current `main` and submit all changes through pull requests. Follow branch protection and obtain human approval and passing required checks before merging. Use CodeRabbit reviews once the app is authorized.
+- Update OpenSpec when a change affects a documented requirement or behavior. Run the relevant tests and security checks, and preserve upstream authorship, attribution, and GPLv3 notices.
 - The PR title becomes its line in the release notes. Use `feat`, `fix`, `perf`, `docs`, or `chore` with an optional area, for example `fix(calls): handle relay-only ICE failure cleanly`. `docs/release.md` has the grouping rules.
 - Follow `.github/pull_request_template.md`, `.github/CONTRIBUTING.md`, `.github/SECURITY.md`, and `CODE_OF_CONDUCT.md`. End the PR body with the model and agent tool you used.
 - Releases run from the Release workflow on `main`. Never edit versions or `manifest.json` entries by hand.

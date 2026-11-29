@@ -1,6 +1,6 @@
 # GitHub Setup, CI Security, and Automation Governance
 
-This guide documents how to configure GitHub repository rules, CI workflows, CodeRabbit, Renovate, and local pre-commit checks for a JellyChat fork or upstream repository without hardcoding environment-specific identifiers or leaking secrets.
+This guide documents the settings and account-side setup for [JellyChat Calls](https://github.com/barnolacesc/jellychat-calls).
 
 ## 1. Repository Visibility and Plan Availability Matrix
 
@@ -39,14 +39,14 @@ Configure rules manually in **Settings → Rules → Rulesets** (or **Branch pro
     - `Infra/Dev disposable smoke & security`
     - `Infra/Dev Playwright (disabled)`
     - `Infra/Dev Playwright (enabled)`
-  - Add `call` (or the CodeQL check name) from `.github/workflows/codeql.yaml` if Code Scanning is enabled for your repository visibility/plan.
+  - Require `call / Analyze (csharp)` from `.github/workflows/codeql.yaml`.
   - *Note:* `Infra/Dev WebKit media compatibility (non-blocking)` runs with `continue-on-error: true` as a Linux synthetic-lab diagnostic and should **not** be added as a required status check.
   - *Note:* `.github/workflows/build.yaml` deliberately avoids `paths-ignore` so docs-only pull requests still report all required status checks instead of hanging in `Expected`.
 
-### Release Tag Ruleset (`v*`)
+### Release tag rulesets (`calls-v*`)
 
 - **Target tags:** `refs/tags/calls-v*` (as referenced by [Release](release.md)).
-- Restrict tag creation to the approved release identity. Block updates and deletion for release tags. Enable **Immutable releases** in repository settings and check it through the repository API before running the first release.
+- A repository administrator creates a release tag on the exact reviewed build commit. A separate rule blocks updates and deletions for all release tags. Enable **Immutable releases** and verify it before publishing.
 
 ## 3. GitHub Actions Security Model (Trusted vs. Untrusted PRs)
 
@@ -61,6 +61,15 @@ Follow [Security for GitHub Actions](https://docs.github.com/en/actions/security
   - Containerized Gitleaks uses the pinned `ghcr.io/gitleaks/gitleaks` `v8.30.1` image index. Trivy CLI `v0.76.2` is verified against the official SHA-256 checksum of `trivy_0.76.2_checksums.txt` before extracting.
   - Under **Settings → Actions → General**, restrict allowed actions and enable SHA-pinning enforcement where supported by your repository/organization plan.
 - **No overlap with `release.yaml`:** `.github/workflows/release.yaml` is owned by packaging and uses Release Please for version PRs, builds ZIP and source artifacts, and publishes immutable releases and catalog proposals. Non-publishing CI never creates releases, pushes commits, or modifies `manifest.json` / `build.yaml` / `Directory.Build.props`.
+- **Release environments:** `calls-release-please`, `calls-build`, and `calls-release` accept only `main` and require environment approval. Administrator bypass is disabled.
+
+### Immutable release token
+
+1. Open the [fine-grained token form](https://github.com/settings/personal-access-tokens/new?name=JellyChat%20Calls%20immutability%20read&target_name=barnolacesc&administration=read). Choose a short expiration that covers the planned release.
+2. For **Repository access**, choose **Only select repositories** and select `barnolacesc/jellychat-calls`. Under **Repository permissions**, confirm **Administration → Read-only** and GitHub's automatically included **Metadata → Read-only**. Generate the token.
+3. Open [repository environments](https://github.com/barnolacesc/jellychat-calls/settings/environments), select **calls-release**, then select **Add environment secret**. Name it `CALLS_IMMUTABILITY_READ_TOKEN` and paste the value directly into GitHub. Keep the value out of commits, PRs, logs, and chat.
+
+The workflow uses this token only to confirm that GitHub Immutable releases is enabled. Leave the publication opt-in off until a release is approved. See the [release guide](release.md).
 
 ## 4. CodeQL Compatibility
 
@@ -81,10 +90,9 @@ CodeRabbit is configured in [`.coderabbit.yaml`](../.coderabbit.yaml) and runs a
 
 ### App Installation and Consent
 
-1. A repository owner or organization admin installs the **CodeRabbit** GitHub App from GitHub Marketplace and grants explicit installation/OAuth consent.
-2. **Scope consent carefully for private repositories:** Under **Settings → Integrations → GitHub Apps → CodeRabbit → Configure → Repository access**, prefer **Only select repositories** and whitelist only the specific fork/repositories you intend CodeRabbit to read and comment on.
-3. Review permission updates manually whenever GitHub notifies of an app permission change before clicking **Accept new permissions**.
-4. `.coderabbit.yaml` sets `request_changes_workflow: false` so CodeRabbit comments are advisory only; human maintainer approval remains required for merge, especially for authorization and security-sensitive changes (see [Manual Authorization Review](manual-authorization-review.md)).
+1. Open the [CodeRabbit installation page](https://github.com/apps/coderabbitai/installations/new) and choose the `barnolacesc` account. For an existing installation, use **Configure** in [Installed GitHub Apps](https://github.com/settings/installations).
+2. Choose **Only select repositories**, select `barnolacesc/jellychat-calls`, review the requested permissions, and select **Install** or **Save**. Complete any CodeRabbit onboarding for that repository.
+3. Confirm that CodeRabbit reviews the next ready pull request against `main`. The repository config makes reviews advisory. A human reviewer still approves the PR. See [Manual Authorization Review](manual-authorization-review.md).
 
 ### Targeted Path Instructions
 
@@ -98,6 +106,10 @@ CodeRabbit is configured in [`.coderabbit.yaml`](../.coderabbit.yaml) and runs a
 - **OpenSpec alignment** (`openspec/**`)
 
 ## 6. Renovate Configuration
+
+1. Open the [Mend Renovate installation page](https://github.com/apps/renovate/installations/new) and choose the `barnolacesc` account. For an existing installation, use **Configure** in [Installed GitHub Apps](https://github.com/settings/installations).
+2. Choose **Only select repositories**, select `barnolacesc/jellychat-calls`, review the requested permissions, and select **Install** or **Save**.
+3. After the first run, confirm that Renovate reads the repository config and review its Dependency Dashboard or proposed dependency updates.
 
 [`.github/renovate.json`](../.github/renovate.json) extends `config:recommended`, `mergeConfidence:all-badges`, `security:minimumReleaseAgeNpm`, and `helpers:pinGitHubActionDigests` ([Renovate Configuration Options](https://docs.renovatebot.com/configuration-options/)):
 
