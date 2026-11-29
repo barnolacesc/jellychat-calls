@@ -21,7 +21,7 @@
 
 - [x] Verify immutable publication checks and release version synchronization with local release tests.
 - [x] Reject missing or malformed ZIP and source SHA-256 outputs and verify the workflow binding from the guarded build to verification and publication jobs in packaging regressions.
-- [ ] Verify both digest outputs against the downloaded artifacts in a hosted build without publication.
+- [x] Verify both digest outputs against the downloaded artifacts in a [hosted build without publication](https://github.com/barnolacesc/jellychat-calls/actions/runs/46287263976).
 - [x] Verify the portrait caption regression on Firefox and Chromium at 390×844.
 - [x] Verify the candidate catalog lifecycle and preserved preferences. Validate matching DLL/ZIP bytes across clean builds, exact source provenance, and checksums.
 
