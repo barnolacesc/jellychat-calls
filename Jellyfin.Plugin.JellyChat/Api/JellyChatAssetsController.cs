@@ -75,7 +75,7 @@ public sealed class JellyChatAssetsController : ControllerBase
             : "no-cache";
         if (_logger.IsEnabled(LogLevel.Debug))
         {
-            _logger.LogDebug("Serving JellyChat asset {AssetName} from {ResourceName}.", assetName, resourceName);
+            _logger.LogDebug("Serving embedded JellyChat resource {ResourceName}.", resourceName);
         }
 
         return File(stream, contentType);
