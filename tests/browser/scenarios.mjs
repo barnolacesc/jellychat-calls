@@ -90,6 +90,17 @@ async function readAudioVideoBytes(page) {
   });
 }
 
+async function waitForInboundProgress(page, kind, previous) {
+  await page.waitForFunction(async ({ kind, previous }) => {
+    const pc = window.labPeers.at(-1);
+    if (!pc) return false;
+    const report = [...(await pc.getStats()).values()].find(item =>
+      item.type === "inbound-rtp" && item.kind === kind
+    );
+    return (kind === "video" ? report?.framesDecoded : report?.bytesReceived) > previous;
+  }, { kind, previous }, { timeout: 10_000 });
+}
+
 async function readPlaybackState(page) {
   return page.evaluate(selector => {
     const video = document.querySelector(selector);
@@ -185,6 +196,7 @@ export async function runCoreMediaAndAuthMatrix({
     ));
 
     let playbackAfterHangup = null;
+    let cameraOffAvatars = false;
     if (mode === "direct") {
       await toggleMic(left, "off");
       assert.equal(
@@ -198,7 +210,32 @@ export async function runCoreMediaAndAuthMatrix({
         await left.page.evaluate(() => window.labTracks.find(track => track.kind === "video")?.readyState),
         "ended"
       );
+      const ownAvatar = left.panel.getByRole("img", { name: "Your camera is off" });
+      const peerAvatar = right.panel.getByRole("img", { name: "Camera off for lab-viewer-a" });
+      await Promise.all([
+        ownAvatar.waitFor({ state: "visible", timeout: 5000 }),
+        peerAvatar.waitFor({ state: "visible", timeout: 5000 })
+      ]);
+      assert.equal(await ownAvatar.locator(".jc-av").textContent(), "Y");
+      assert.equal(await peerAvatar.locator(".jc-av").textContent(), "L");
+      const peerVideo = right.panel.locator("video.jc-call-remote");
+      assert.equal(await peerVideo.getAttribute("aria-hidden"), "true");
+      const offStats = await readAudioVideoBytes(right.page);
+      await waitForInboundProgress(right.page, "audio", offStats.audioBytes);
+      for (const [view, role] of [[left, "local"], [right, "peer"]]) {
+        const shot = await exportScreenshot(view.page, screenshotDir, engine, `camera-off-${role}`);
+        if (shot) shots.push(shot);
+      }
       await toggleCamera(left, "on");
+      await Promise.all([
+        ownAvatar.waitFor({ state: "hidden" }),
+        peerAvatar.waitFor({ state: "hidden" }),
+        peerVideo.waitFor({ state: "visible" })
+      ]);
+      assert.equal(await peerVideo.getAttribute("aria-hidden"), null);
+      const resumed = await readAudioVideoBytes(right.page);
+      await waitForInboundProgress(right.page, "video", resumed.framesDecoded);
+      cameraOffAvatars = true;
 
       await startPlayback(a, movie, left.page, right.page);
       await checkPlaybackControls(a, b, left.page, right.page);
@@ -206,7 +243,21 @@ export async function runCoreMediaAndAuthMatrix({
         left.page.locator(players).first().evaluate(video => video.currentTime),
         right.page.locator(players).first().evaluate(video => video.currentTime)
       ]);
-      await hangUp(left);
+      const endCall = left.panel.getByRole("button", { name: "End call", exact: true });
+      const expandedTarget = await endCall.boundingBox();
+      assert.ok(
+        expandedTarget && expandedTarget.width >= 40 && expandedTarget.height >= 40,
+        `Expanded hang-up target must be at least 40×40: ${JSON.stringify(expandedTarget)}`
+      );
+      await left.panel.getByRole("button", { name: "Collapse call overlay" }).click();
+      await left.panel.getByRole("button", { name: "Expand call overlay" }).waitFor({ state: "visible" });
+      const collapsedTarget = await endCall.boundingBox();
+      assert.ok(
+        collapsedTarget && collapsedTarget.width >= 40 && collapsedTarget.height >= 40,
+        `Collapsed hang-up target must be at least 40×40: ${JSON.stringify(collapsedTarget)}`
+      );
+      await endCall.focus();
+      await endCall.press("Enter");
       await Promise.all([assertReleased(left.page), assertReleased(right.page)]);
       await Promise.all([
         left.page.waitForFunction(({ selector, prev }) => {
@@ -270,7 +321,7 @@ export async function runCoreMediaAndAuthMatrix({
         left: sanitizeReceiveStats(statsA),
         right: sanitizeReceiveStats(statsB)
       },
-      ...(playbackAfterHangup ? { playbackAfterHangup } : {}),
+      ...(playbackAfterHangup ? { cameraOffAvatars, playbackAfterHangup } : {}),
       screenshots: shots
     };
   } catch (err) {

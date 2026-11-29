@@ -183,7 +183,8 @@ describe("CallClient Phase 3 reliability and device contract", () => {
       busy: false,
       captureIssue: null,
       local: null,
-      remote: null
+      remote: null,
+      remoteCameraOn: null
     });
     expect(parseTurnExpiryMs([{ urls: "turn:x", username: "1700000600:abc:a", credential: "c" }])).toBe(1700000600_000);
     expect(parseTurnExpiryMs([{ urls: "turn:x", username: "sample", credential: "c" }])).toBeNull();
