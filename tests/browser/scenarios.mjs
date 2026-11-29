@@ -218,7 +218,7 @@ export async function runCoreMediaAndAuthMatrix({
       assert.equal(await ownAvatar.locator(".jc-av").textContent(), "Y");
       assert.equal(await peerAvatar.locator(".jc-av").textContent(), "L");
       const peerVideo = right.panel.locator("video.jc-call-remote");
-      await peerVideo.waitFor({ state: "hidden" });
+      assert.equal(await peerVideo.getAttribute("aria-hidden"), "true");
       const offStats = await readAudioVideoBytes(right.page);
       await waitForInboundBytes(right.page, "audio", offStats.audioBytes);
       for (const [view, role] of [[left, "local"], [right, "peer"]]) {
@@ -232,6 +232,7 @@ export async function runCoreMediaAndAuthMatrix({
         peerVideo.waitFor({ state: "visible" }),
         waitForInboundBytes(right.page, "video", offStats.videoBytes)
       ]);
+      assert.equal(await peerVideo.getAttribute("aria-hidden"), null);
       cameraOffAvatars = true;
 
       await startPlayback(a, movie, left.page, right.page);
