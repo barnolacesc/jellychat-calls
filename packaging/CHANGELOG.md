@@ -6,6 +6,16 @@ Releases use the namespaced `calls-v<semver>` tag format and map monotonically t
 
 ## [0.1.0-alpha.2](https://github.com/barnolacesc/jellychat-calls/compare/calls-v0.1.0-alpha.1...calls-v0.1.0-alpha.2) (2026-11-29)
 
+This is an experimental preview for Jellyfin 12.x. Jellyfin displays plugin version `0.1.0.1002`.
+
+- Both participants see an avatar when either viewer turns off their camera. Call audio and synchronized playback continue independently.
+- A red handset identifies **End call** in expanded and collapsed overlays. The control is keyboard-accessible and has a larger touch target.
+
+Private watch-party access remains deferred. Manage SyncPlay access through Jellyfin's per-user permissions.
+
+Use a private test server with trusted HTTPS and review the [documented runtime image risks](https://github.com/barnolacesc/jellychat-calls/blob/main/docs/runtime-image-security.md). Production use is discouraged during alpha. Real-world alpha.2 testing across two homes and physical Safari TURN TLS verification are pending. [Installation and rollback](https://github.com/barnolacesc/jellychat-calls#install-upgrade-and-rollback)
+
+For a private pilot, add the [experimental catalog](https://raw.githubusercontent.com/barnolacesc/jellychat-calls/main/catalog/preview/manifest.json) in **Dashboard → Plugins → Repositories** on Jellyfin 12.x. Install JellyChat Calls, restart Jellyfin, and refresh both viewers' browsers. For a manual install, verify the ZIP against its SHA-256 sidecar.
 
 ### Bug Fixes
 
