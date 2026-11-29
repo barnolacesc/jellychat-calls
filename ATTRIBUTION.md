@@ -2,7 +2,9 @@
 
 ## 1. Project Provenance & Upstream Ancestry
 
-**JellyChat Calls** was created and is maintained by **Francesc Barnola** ([@barnolacesc](https://github.com/barnolacesc)), who is responsible for the video calling development, security enhancements, and release engineering of this derivative. Development included AI-assisted coding, testing, and documentation. The maintainer is responsible for review and release decisions.
+**JellyChat Calls** was created and is maintained by **Francesc Barnola** ([@barnolacesc](https://github.com/barnolacesc)). His role focuses on product vision, requirements definition, architectural decisions, agent orchestration, quality assurance coordination, and release management.
+
+AI coding agents generated the vast majority of the derivative's new code, including the WebRTC implementation, security enhancements, automated tests, documentation, and release engineering. Francesc Barnola does not claim personal authorship of the AI-generated code. See the [AI-driven development disclosure](README.md#ai-driven-development-disclosure).
 
 JellyChat Calls is derived from [itsmeares/jellychat](https://github.com/itsmeares/jellychat). The project preserves its upstream authorship, copyright notices, licenses, and attribution. The root [LICENSE](LICENSE) remains the original **GNU General Public License v3.0**.
 
