@@ -22,11 +22,10 @@ Configure rules manually in **Settings → Rules → Rulesets** (or **Branch pro
 ### `main` Branch Ruleset
 
 - **Target branch:** `refs/heads/main` (Default branch).
-- **Restrict deletions & block force pushes:** Enabled.
+- **Branch history:** Require linear history, restrict deletion, and block force pushes.
 - **Require a pull request before merging:**
-  - Require at least **1 approval** from a human reviewer with write access (automated reviewers such as CodeRabbit are advisory only).
-  - Dismiss stale pull request approvals when new commits are pushed.
-  - Require conversation resolution before merging.
+  - Set **Required approvals** to **0** for a single maintainer. The repository owner authorizes the merge after reviewing the exact PR head, its results, and any advisory feedback.
+  - Require conversation resolution and allow squash merges only. Keep both protected-branch rulesets active with empty bypass lists.
 - **Require status checks to pass before merging:**
   - Require branches to be up to date before merging.
   - Add the exact check names emitted by `.github/workflows/build.yaml`:
@@ -39,14 +38,15 @@ Configure rules manually in **Settings → Rules → Rulesets** (or **Branch pro
     - `Infra/Dev disposable smoke & security`
     - `Infra/Dev Playwright (disabled)`
     - `Infra/Dev Playwright (enabled)`
-  - Add `call` (or the CodeQL check name) from `.github/workflows/codeql.yaml` if Code Scanning is enabled for your repository visibility/plan.
+  - Require `call / Analyze (csharp)` from `.github/workflows/codeql.yaml`. Keep the GitHub Actions integration as the source of the ten required checks.
   - *Note:* `Infra/Dev WebKit media compatibility (non-blocking)` runs with `continue-on-error: true` as a Linux synthetic-lab diagnostic and should **not** be added as a required status check.
   - *Note:* `.github/workflows/build.yaml` deliberately avoids `paths-ignore` so docs-only pull requests still report all required status checks instead of hanging in `Expected`.
 
-### Release Tag Ruleset (`v*`)
+### Release tag rulesets (`calls-v*`)
 
 - **Target tags:** `refs/tags/calls-v*` (as referenced by [Release](release.md)).
-- Restrict tag creation to the approved release identity. Block updates and deletion for release tags. Enable **Immutable releases** in repository settings and check it through the repository API before running the first release.
+- Restrict creation to repository administrators. The owner creates the tag for the exact reviewed build commit on protected `main`. A separate ruleset blocks updates and deletion, and **Immutable releases** protects the published assets.
+- Keep the `calls-release-please`, `calls-build`, and `calls-release` environments restricted to `main`, with the owner as reviewer and administrator bypass disabled. The owner explicitly approves publication in `calls-release` after reviewing the release build.
 
 ## 3. GitHub Actions Security Model (Trusted vs. Untrusted PRs)
 
@@ -84,7 +84,7 @@ CodeRabbit is configured in [`.coderabbit.yaml`](../.coderabbit.yaml) and runs a
 1. A repository owner or organization admin installs the **CodeRabbit** GitHub App from GitHub Marketplace and grants explicit installation/OAuth consent.
 2. **Scope consent carefully for private repositories:** Under **Settings → Integrations → GitHub Apps → CodeRabbit → Configure → Repository access**, prefer **Only select repositories** and whitelist only the specific fork/repositories you intend CodeRabbit to read and comment on.
 3. Review permission updates manually whenever GitHub notifies of an app permission change before clicking **Accept new permissions**.
-4. `.coderabbit.yaml` sets `request_changes_workflow: false` so CodeRabbit comments are advisory only; human maintainer approval remains required for merge, especially for authorization and security-sensitive changes (see [Manual Authorization Review](manual-authorization-review.md)).
+4. CodeRabbit feedback is advisory. The owner reviews findings and resolves the threads before authorizing the merge. Apply the [manual authorization review](manual-authorization-review.md) to security-sensitive changes.
 
 ### Targeted Path Instructions
 
