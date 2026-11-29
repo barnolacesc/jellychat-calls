@@ -19,7 +19,7 @@ function makePublishDir(baseDir, label) {
   return dir;
 }
 
-test("default committed catalogs are empty valid catalogs with zero upstream references", () => {
+test("committed catalogs validate their own channels and the stable alias stays in sync", () => {
   const stable = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "catalog", "stable", "manifest.json"), "utf8"));
   const preview = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "catalog", "preview", "manifest.json"), "utf8"));
   const rootManifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "manifest.json"), "utf8"));
@@ -28,9 +28,7 @@ test("default committed catalogs are empty valid catalogs with zero upstream ref
   validateCatalog(preview, { expectedChannel: "preview" });
   validateCatalog(rootManifest, { expectedChannel: "stable" });
 
-  assert.equal(stable[0].versions.length, 0);
-  assert.equal(preview[0].versions.length, 0);
-  assert.equal(rootManifest[0].versions.length, 0);
+  assert.deepEqual(rootManifest, stable);
 });
 
 test("catalog generator enforces channel separation, no duplicates, monotonicity, and real sidecar verification", () => {

@@ -99,8 +99,7 @@ async function readPlaybackState(page) {
       hasVideo: !!video,
       paused: video ? video.paused : null,
       ended: video ? video.ended : null,
-      currentTime: video ? video.currentTime : 0,
-      duration: video ? video.duration : 0
+      currentTime: video ? video.currentTime : 0
     };
   }, players);
 }
@@ -464,15 +463,13 @@ export async function runLayoutsAndFullscreenScenario({
       mediaStats(left.page, "direct", engine),
       mediaStats(right.page, "direct", engine)
     ]);
-    await startPlayback(a, movie, left.page, right.page);
-    const [startLeftPlay, startRightPlay] = await Promise.all([
-      readPlaybackState(left.page),
-      readPlaybackState(right.page)
-    ]);
+    // A transcoding player's duration can initially describe the available segments.
+    const fixture = await api(a, "GET", `/Users/${a.userId}/Items/${movie}`);
     assert.ok(
-      startLeftPlay.duration >= 60 && startRightPlay.duration >= 60,
-      `Synthetic playback fixture is too short (${startLeftPlay.duration.toFixed(1)}s); regenerate with infra/dev fixture.`
+      fixture.RunTimeTicks >= 600_000_000,
+      "The indexed synthetic playback fixture must be at least 60 seconds. Regenerate it with infra/dev fixture."
     );
+    await startPlayback(a, movie, left.page, right.page);
 
     const desktopAudit = await auditUiPrinciples(left.page, { viewportMode: "desktop", duringPlayback: true });
     const mobileAudit = await auditUiPrinciples(right.page, { viewportMode: "mobile", duringPlayback: true });
