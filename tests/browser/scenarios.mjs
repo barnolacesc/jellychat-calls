@@ -90,14 +90,15 @@ async function readAudioVideoBytes(page) {
   });
 }
 
-async function waitForInboundBytes(page, kind, previousBytes) {
-  await page.waitForFunction(async ({ kind, previousBytes }) => {
+async function waitForInboundProgress(page, kind, previous) {
+  await page.waitForFunction(async ({ kind, previous }) => {
     const pc = window.labPeers.at(-1);
     if (!pc) return false;
-    return [...(await pc.getStats()).values()].some(report =>
-      report.type === "inbound-rtp" && report.kind === kind && report.bytesReceived > previousBytes
+    const report = [...(await pc.getStats()).values()].find(item =>
+      item.type === "inbound-rtp" && item.kind === kind
     );
-  }, { kind, previousBytes }, { timeout: 10_000 });
+    return (kind === "video" ? report?.framesDecoded : report?.bytesReceived) > previous;
+  }, { kind, previous }, { timeout: 10_000 });
 }
 
 async function readPlaybackState(page) {
@@ -220,7 +221,7 @@ export async function runCoreMediaAndAuthMatrix({
       const peerVideo = right.panel.locator("video.jc-call-remote");
       assert.equal(await peerVideo.getAttribute("aria-hidden"), "true");
       const offStats = await readAudioVideoBytes(right.page);
-      await waitForInboundBytes(right.page, "audio", offStats.audioBytes);
+      await waitForInboundProgress(right.page, "audio", offStats.audioBytes);
       for (const [view, role] of [[left, "local"], [right, "peer"]]) {
         const shot = await exportScreenshot(view.page, screenshotDir, engine, `camera-off-${role}`);
         if (shot) shots.push(shot);
@@ -229,10 +230,11 @@ export async function runCoreMediaAndAuthMatrix({
       await Promise.all([
         ownAvatar.waitFor({ state: "hidden" }),
         peerAvatar.waitFor({ state: "hidden" }),
-        peerVideo.waitFor({ state: "visible" }),
-        waitForInboundBytes(right.page, "video", offStats.videoBytes)
+        peerVideo.waitFor({ state: "visible" })
       ]);
       assert.equal(await peerVideo.getAttribute("aria-hidden"), null);
+      const resumed = await readAudioVideoBytes(right.page);
+      await waitForInboundProgress(right.page, "video", resumed.framesDecoded);
       cameraOffAvatars = true;
 
       await startPlayback(a, movie, left.page, right.page);
