@@ -2,6 +2,8 @@
 
 JellyChat Calls adds opt-in two-person WebRTC video calling to SyncPlay rooms. It requires **no extra signaling server, no database, no reverse proxy, and no Kubernetes cluster** for chat or call signaling.
 
+When you turn off your camera during a call, both viewers see a camera-off avatar while the microphone and movie continue independently. Turn the camera back on to resume video. The red handset labeled **End call** works in the expanded and collapsed overlays.
+
 ## Status & verification scope
 
 - **Implemented admin controls:**

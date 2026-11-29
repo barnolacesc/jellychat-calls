@@ -107,6 +107,22 @@ class FakeMediaStream {
   }
 }
 
+class FakeDataChannel {
+  readyState: RTCDataChannelState = "connecting";
+  onopen: (() => void) | null = null;
+  onclose: (() => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  readonly send = vi.fn();
+  readonly close = vi.fn(() => { this.readyState = "closed"; });
+
+  constructor(readonly label: string) {}
+
+  open(): void {
+    this.readyState = "open";
+    this.onopen?.();
+  }
+}
+
 class FakeRTCPeerConnection {
   static instances: FakeRTCPeerConnection[] = [];
   connectionState: RTCPeerConnectionState = "new";
@@ -118,6 +134,7 @@ class FakeRTCPeerConnection {
   oniceconnectionstatechange: (() => void) | null = null;
   onicecandidate: ((event: { candidate: RTCIceCandidate | null }) => void) | null = null;
   readonly senders: Array<{ track: FakeTrack | null; replaceTrack: (next: FakeTrack | null) => Promise<void> }> = [];
+  cameraChannel: FakeDataChannel | null = null;
 
   constructor(_config?: RTCConfiguration) {
     FakeRTCPeerConnection.instances.push(this);
@@ -132,6 +149,11 @@ class FakeRTCPeerConnection {
     };
     this.senders.push(sender);
     return sender;
+  }
+
+  createDataChannel(label: string): FakeDataChannel {
+    this.cameraChannel = new FakeDataChannel(label);
+    return this.cameraChannel;
   }
 
   async createOffer(): Promise<RTCSessionDescriptionInit> {
@@ -305,6 +327,46 @@ describe("capture permission classification", () => {
 });
 
 describe("CallClient capture gesture and permission denial recovery", () => {
+  it("shares only camera state inside the call and ignores messages after hang-up", async () => {
+    const media = installMediaStubs(async (constraints) => makeStream(constraints));
+    const { client, getState, stop } = await startClientWithCall(true, true);
+
+    try {
+      expect(media.getUserMedia).not.toHaveBeenCalled();
+      await client.startMedia("direct");
+      const channel = FakeRTCPeerConnection.instances[0].cameraChannel!;
+      channel.open();
+      expect(channel.send).toHaveBeenLastCalledWith("on");
+
+      channel.onmessage?.({ data: { camera: "off" } });
+      expect(getState().remoteCameraOn).toBeNull();
+      channel.onmessage?.({ data: "off" });
+      expect(getState().remoteCameraOn).toBe(false);
+      channel.onmessage?.({ data: "on" });
+      expect(getState().remoteCameraOn).toBe(true);
+      expect(media.getUserMedia).toHaveBeenCalledTimes(1);
+
+      await client.toggle("video");
+      expect(channel.send).toHaveBeenLastCalledWith("off");
+      expect(getState().local?.getVideoTracks()).toHaveLength(0);
+      expect(media.getUserMedia).toHaveBeenCalledTimes(1);
+
+      await client.toggle("video");
+      expect(channel.send).toHaveBeenLastCalledWith("on");
+      expect(media.getUserMedia).toHaveBeenCalledTimes(2);
+
+      const lateMessage = channel.onmessage;
+      await client.end();
+      expect(channel.close).toHaveBeenCalledOnce();
+      expect(channel.onmessage).toBeNull();
+      expect(getState().remoteCameraOn).toBeNull();
+      lateMessage?.({ data: "off" });
+      expect(getState().remoteCameraOn).toBeNull();
+    } finally {
+      await stop();
+    }
+  });
+
   it("never triggers capture on incoming invite or invite acceptance", async () => {
     const media = installMediaStubs(async (c) => makeStream(c));
     const { client, getState, pushPoll, stop } = await startClientWithCall(false, false);

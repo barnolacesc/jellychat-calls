@@ -27,9 +27,11 @@ export type CallState = {
   captureIssue: CaptureIssue | null;
   local: MediaStream | null;
   remote: MediaStream | null;
+  remoteCameraOn: boolean | null;
 };
 
 const path = "/JellyChat/Calls";
+const cameraChannelLabel = "jellychat-camera";
 const maxIceRestarts = 4;
 const defaultRecoveryGraceMs = 30_000;
 const defaultIceDisconnectGraceMs = 2_500;
@@ -43,7 +45,7 @@ const permissionDeniedStatusByScope: Record<CaptureScope, string> = {
   audio: "Microphone access is blocked. Allow microphone permission for this site in your browser settings, then try again.",
   video: "Camera access is blocked. Allow camera permission for this site in your browser settings, then try again."
 };
-export const initialCallState: CallState = { call: null, peers: [], status: "", busy: false, captureIssue: null, local: null, remote: null };
+export const initialCallState: CallState = { call: null, peers: [], status: "", busy: false, captureIssue: null, local: null, remote: null, remoteCameraOn: null };
 
 export function isCapturePermissionDeniedError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -138,6 +140,7 @@ export class CallClient {
   private readonly requireRelay: boolean;
   private readonly now: () => number;
   private pc: RTCPeerConnection | null = null;
+  private cameraChannel: RTCDataChannel | null = null;
   private senders: Partial<Record<MediaKind, RTCRtpSender>> = {};
   private pending: Signal[] = [];
   private remoteIce: Array<{ generation: number; candidate: RTCIceCandidateInit }> = [];
@@ -377,6 +380,7 @@ export class CallClient {
         existing.stop();
         this.tracks.delete(existing);
         local.removeTrack(existing);
+        if (kind === "video") this.sendCameraState();
         await sender.replaceTrack(null);
       } else {
         const hadCaptureIssue = this.state.captureIssue !== null;
@@ -420,6 +424,7 @@ export class CallClient {
           return;
         }
         local.addTrack(track);
+        if (kind === "video") this.sendCameraState();
         if (hadCaptureIssue) {
           this.update({ local, status: this.statusForPeer(pc), captureIssue: null });
           return;
@@ -519,6 +524,14 @@ export class CallClient {
     pc.ontrack = ({ track }) => { if (this.pc === pc) remote.addTrack(track); };
     pc.onconnectionstatechange = () => this.handlePeerStateChange(call, pc);
     pc.oniceconnectionstatechange = () => this.handlePeerStateChange(call, pc);
+    pc.ondatachannel = ({ channel }) => this.bindCameraChannel(pc, channel);
+    if (call.initiator) {
+      try {
+        this.bindCameraChannel(pc, pc.createDataChannel(cameraChannelLabel));
+      } catch {
+        // Camera status is optional. The media connection can still proceed.
+      }
+    }
     this.localDescriptionQueued = false;
     this.localIce = [];
     pc.onicecandidate = ({ candidate }) => {
@@ -528,6 +541,39 @@ export class CallClient {
     };
     this.update({ local, remote, status: "Connecting…", captureIssue: null });
     return pc;
+  }
+
+  private bindCameraChannel(pc: RTCPeerConnection, channel: RTCDataChannel): void {
+    if (this.pc !== pc || channel.label !== cameraChannelLabel || this.cameraChannel) {
+      channel.close();
+      return;
+    }
+    this.cameraChannel = channel;
+    channel.onopen = () => {
+      if (this.cameraChannel === channel) this.sendCameraState();
+    };
+    channel.onmessage = ({ data }) => {
+      if (this.cameraChannel !== channel || (data !== "on" && data !== "off")) return;
+      const remoteCameraOn = data === "on";
+      if (this.state.remoteCameraOn !== remoteCameraOn) this.update({ remoteCameraOn });
+    };
+    channel.onclose = () => {
+      if (this.cameraChannel !== channel) return;
+      this.cameraChannel = null;
+      this.update({ remoteCameraOn: null });
+    };
+    if (channel.readyState === "open") this.sendCameraState();
+  }
+
+  private sendCameraState(): void {
+    const channel = this.cameraChannel;
+    if (channel?.readyState !== "open") return;
+    const track = this.senders.video?.track;
+    try {
+      channel.send(track?.readyState === "live" && track.enabled ? "on" : "off");
+    } catch {
+      // A channel that is closing must not interrupt capture or playback.
+    }
   }
 
   private handlePeerStateChange(call: Call, pc: RTCPeerConnection): void {
@@ -897,8 +943,17 @@ export class CallClient {
     this.clearTurnRenewalTimer();
     const pc = this.pc;
     this.pc = null;
+    const channel = this.cameraChannel;
+    this.cameraChannel = null;
+    if (channel) {
+      channel.onopen = null;
+      channel.onmessage = null;
+      channel.onclose = null;
+      channel.close();
+    }
     if (pc) {
       pc.ontrack = null;
+      pc.ondatachannel = null;
       pc.onconnectionstatechange = null;
       pc.oniceconnectionstatechange = null;
       pc.onicecandidate = null;
@@ -925,7 +980,7 @@ export class CallClient {
     this.iceRestartAttempts = 0;
     this.restartingIce = false;
     this.renewingTurn = false;
-    this.update({ local: null, remote: null, captureIssue: null });
+    this.update({ local: null, remote: null, remoteCameraOn: null, captureIssue: null });
   }
 
   private attachEnvironmentListeners(): void {

@@ -101,6 +101,8 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
 
   const localTracks = useStreamTracks(state.local);
   const remoteTracks = useStreamTracks(state.remote);
+  const peerCameraOff = state.remoteCameraOn === false;
+  const showPeerAvatar = peerCameraOff || !remoteTracks.videoUnmuted;
   const { audioStream: remoteAudioStream, videoStream: remoteVideoStream } = useSeparatedStreams(state.remote);
   const devices = useMediaDevices(phase === "precapture" || !!state.local, state.local);
   const volumes = useAudioVolumes(onVideo);
@@ -559,19 +561,29 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
         <>
           {/* Keep the remote video stage and persistent audio sink mounted across collapse. */}
           <div className={"jc-call-stage" + (collapsed ? " is-hidden" : "")} aria-hidden={collapsed || undefined}>
-            <video className="jc-call-remote" ref={bindRemoteVideo} aria-label={`Remote video from ${peerName}`} autoPlay muted playsInline />
-            {!remoteTracks.videoUnmuted && (
-              <div className="jc-call-placeholder">
+            <video
+              className="jc-call-remote"
+              ref={bindRemoteVideo}
+              aria-label={`Remote video from ${peerName}`}
+              aria-hidden={showPeerAvatar || undefined}
+              autoPlay muted playsInline
+            />
+            {showPeerAvatar && (
+              <div
+                className="jc-call-placeholder"
+                role="img"
+                aria-label={peerCameraOff ? `Camera off for ${peerName || "the other participant"}` : "Waiting for remote video"}
+              >
                 <Avatar name={peerName || "?"} />
-                <span>{remoteTracks.videoActive ? "Connecting video…" : "Camera off"}</span>
+                <span aria-hidden="true">{peerCameraOff ? "Camera off" : "Waiting for video…"}</span>
               </div>
             )}
             {localTracks.videoActive ? (
               <video className="jc-call-local" ref={bindLocalVideo} aria-label="Local camera preview" autoPlay muted playsInline />
             ) : (
-              <div className="jc-call-local-off" aria-label="Local camera off">
-                <Icon name="videoOff" />
-                <span>Cam off</span>
+              <div className="jc-call-local jc-call-local-off" role="img" aria-label="Your camera is off">
+                <Avatar name="You" small />
+                <span aria-hidden="true">Camera off</span>
               </div>
             )}
           </div>
@@ -616,7 +628,7 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
               >
                 <Icon name="maximize" />
               </button>
-              <button className="jc-call-icon danger" type="button" aria-label="End call" onClick={() => void session.end()}>
+              <button className="jc-call-icon danger" type="button" aria-label="End call" title="End call" onClick={() => void session.end()}>
                 <Icon name="phoneOff" />
               </button>
             </div>
@@ -695,7 +707,7 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
                 >
                   <Icon name={volumes.callMuted || volumes.callVolume === 0 ? "volumeOff" : "volume"} />
                 </button>
-                <button className="jc-call-icon danger" type="button" aria-label="End call" onClick={() => void session.end()}>
+                <button className="jc-call-icon danger" type="button" aria-label="End call" title="End call" onClick={() => void session.end()}>
                   <Icon name="phoneOff" />
                 </button>
               </div>
