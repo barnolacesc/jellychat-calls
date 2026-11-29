@@ -59,7 +59,10 @@ case "$tool" in
         cmp "$path" "/source/$path"
       fi
       cp "$path" "/output/web/$asset"
+      chmod 644 "/output/web/$asset"
     done
+    # The separate non-root SDK container reads only this mounted asset directory.
+    chmod 755 /output/web
     if [ "$mode" = test ]; then
       echo "Both generated frontend assets match the source checkout."
     fi
