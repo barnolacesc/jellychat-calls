@@ -3,3 +3,21 @@
 All notable changes to JellyChat Calls will be documented in this file.
 
 Releases use the namespaced `calls-v<semver>` tag format and map monotonically to 4-part Jellyfin plugin versions.
+
+## [0.1.0-alpha.1]
+
+This is the first **experimental alpha** of JellyChat Calls. It requires **Jellyfin 12.x** (plugin ABI `12.0.0.0`, package version `0.1.0.1001`). Production use is not recommended. The real-world two-home pilot is pending, and TURN over TLS has yet to be verified on physical macOS or iOS Safari devices. [Outstanding runtime image security risks](https://github.com/barnolacesc/jellychat-calls/blob/main/docs/runtime-image-security.md) apply to the documented Jellyfin, Coturn, and Caddy lab images.
+
+### What's included
+
+- Opt-in two-person WebRTC calls alongside SyncPlay room chat. Calling is disabled by default.
+- Camera and microphone controls, explicit capture consent, a movable video overlay, and independent call and playback volume.
+- Optional TURN relay with short-lived credentials and a relay-only mode that fails closed if the relay configuration is unusable.
+
+### Install in an isolated Jellyfin 12.x instance
+
+1. If the original JellyChat plugin is installed, back up its configuration, uninstall it, and restart Jellyfin.
+2. In **Dashboard → Plugins → Repositories**, add the [experimental catalog](https://raw.githubusercontent.com/barnolacesc/jellychat-calls/main/catalog/preview/manifest.json). Install **JellyChat Calls** from the catalog and restart Jellyfin.
+3. To test video calls, enable calling in the plugin's settings and use a Jellyfin Web session over trusted HTTPS. See the [installation and rollback instructions](https://github.com/barnolacesc/jellychat-calls#install-upgrade-and-rollback) and [TURN configuration guide](https://github.com/barnolacesc/jellychat-calls/blob/main/docs/calls.md).
+
+For manual installation, verify the plugin ZIP against its SHA-256 sidecar before extracting it. The corresponding source archive and its checksum are attached to this release.
