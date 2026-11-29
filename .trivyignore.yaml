@@ -1,0 +1,5 @@
+licenses:
+  - id: GPL-3.0
+    paths:
+      - LICENSE
+    statement: This repository is intentionally distributed under its inherited GPLv3 license.

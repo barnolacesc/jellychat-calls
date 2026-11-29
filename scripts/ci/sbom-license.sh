@@ -42,13 +42,14 @@ run_trivy fs \
   --skip-dirs "$TRIVY_SKIP_DIRS" \
   "$REPO_ROOT"
 
-# License gate: JellyChat is GPL-3.0 (LICENSE). Fail on proprietary/restricted or unknown-forbidden
-# license classifications reported by Trivy; never silently ignore restricted licenses.
+# Apply the repository-license exception only to the root LICENSE file.
+# Trivy's restricted and forbidden findings still gate dependencies.
 LICENSE_SEVERITY="${TRIVY_LICENSE_SEVERITY:-HIGH,CRITICAL}"
 ci_log "Running license gate check (severity=${LICENSE_SEVERITY})..."
 run_trivy fs \
   --scanners license \
   --license-full \
+  --ignorefile .trivyignore.yaml \
   --severity "$LICENSE_SEVERITY" \
   --skip-dirs "$TRIVY_SKIP_DIRS" \
   --exit-code 1 \

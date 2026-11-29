@@ -32,6 +32,7 @@ run_trivy() {
 ci_log "Running Trivy filesystem vulnerability, misconfiguration, and license scan..."
 run_trivy fs \
   --scanners vuln,misconfig,license \
+  --ignorefile .trivyignore.yaml \
   --severity "$TRIVY_SEVERITY" \
   --skip-dirs "$TRIVY_SKIP_DIRS" \
   --exit-code 1 \
