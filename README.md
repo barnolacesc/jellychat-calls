@@ -6,6 +6,9 @@
 
 Two-person WebRTC video calling and room chat for Jellyfin 12 SyncPlay watch parties. JellyChat Calls runs inside Jellyfin, uses the SyncPlay group as the room, and requires no extra signaling server, database, reverse proxy, or Kubernetes cluster.
 
+> [!WARNING]
+> **Experimental alpha. Requires Jellyfin 12.x.** Use an isolated test instance. Production use is not recommended. A two-home pilot is pending, and TURN over TLS is unverified on physical Safari devices. Review the [outstanding runtime image security risks](docs/runtime-image-security.md) before testing.
+
 JellyChat Calls is an independent GPLv3 derivative of [`itsmeares/jellychat`](https://github.com/itsmeares/jellychat) with its own plugin identity (GUID `8cad27a9-36a6-4fa4-82a9-95a77ecf9ee8`, assembly `Jellyfin.Plugin.JellyChatCalls`) while keeping the existing `/JellyChat/*` HTTP routes and `/JellyChat/Assets/*` assets.
 
 | Violet, docked (chat UI) | Glass, floating (chat UI) |
@@ -42,13 +45,10 @@ Quick navigation: [Install, Upgrade & Rollback](#install-upgrade-and-rollback) �
 >
 > **Back up both configurations.** There is **no automatic migration** of plugin settings or room passwords. Before uninstalling or switching, back up your existing plugin XML configuration (and any Custom CSS). Room passwords live in memory only and reset when a room empties or Jellyfin restarts.
 
-> [!NOTE]
-> **Publication pending.** The catalog and release links below are for the planned public repository and will become available after publication.
-
 ### Install
 
 1. **Remove original JellyChat first (if installed):** Uninstall `JellyChat` (`itsmeares/jellychat`) from **Dashboard -> Plugins** (or remove its plugin folder) and restart Jellyfin.
-2. **Manual install (current):** Download a release ZIP built for Jellyfin `12.x` (`targetAbi: 12.0.0.0`) from [GitHub Releases](https://github.com/barnolacesc/jellychat-calls/releases) and extract it into a new folder inside your Jellyfin plugins directory (for example `JellyChatCalls`):
+2. **Manual install:** Download the ZIP and its `.zip.sha256` file from [GitHub Releases](https://github.com/barnolacesc/jellychat-calls/releases). Verify the ZIP using `sha256sum -c <checksum-file>` or compare it with the SHA-256 printed by `Get-FileHash <zip-file> -Algorithm SHA256` in PowerShell. Stop Jellyfin before extracting the ZIP into a new folder inside its plugins directory (for example `JellyChatCalls`):
 
 ```text
 Windows: C:\ProgramData\Jellyfin\Server\plugins\JellyChatCalls
@@ -56,13 +56,13 @@ Linux:   /var/lib/jellyfin/plugins/JellyChatCalls
 macOS:   ~/.local/share/jellyfin/plugins/JellyChatCalls
 ```
 
-3. **Catalog install:** Once a public manifest exists, add the [stable manifest](https://raw.githubusercontent.com/barnolacesc/jellychat-calls/main/catalog/stable/manifest.json) or the [preview manifest](https://raw.githubusercontent.com/barnolacesc/jellychat-calls/main/catalog/preview/manifest.json) under **Dashboard -> Plugins -> Repositories -> Add**, install **JellyChat Calls**, and restart Jellyfin.
+3. **Catalog install (alternative):** Add the [experimental preview manifest](https://raw.githubusercontent.com/barnolacesc/jellychat-calls/main/catalog/preview/manifest.json) under **Dashboard → Plugins → Repositories → Add**, then install **JellyChat Calls** from the catalog.
 4. **Restart Jellyfin** and reload Jellyfin Web in open browsers.
 
 ### Upgrade
 
 - **From original `itsmeares/jellychat`:** Back up your original JellyChat plugin configuration and Custom CSS, uninstall the original plugin, restart Jellyfin, install **JellyChat Calls**, restart Jellyfin, and re-apply your backed-up theme/behavior/CSS settings manually.
-- **Between JellyChat Calls releases:** Back up your plugin configuration XML, replace the files in the `JellyChatCalls` plugin folder (or update via the catalog once published), restart Jellyfin, and reload Jellyfin Web.
+- **Between JellyChat Calls releases:** Back up your plugin configuration XML, update via the catalog or replace the plugin files while Jellyfin is stopped, then restart Jellyfin and reload Jellyfin Web.
 
 ### Rollback
 
@@ -114,7 +114,7 @@ Open **Dashboard -> Plugins -> JellyChat** (or **JellyChat Calls**).
 - **Jellyfin 12.4 (lab media matrix with synthetic media):**
   - **Chromium & Firefox:** Decoded bidirectional audio and video over direct, TURN UDP, and TURN TLS.
   - **Linux WebKit:** Decoded bidirectional audio and video over direct and TURN UDP; TURN TLS failed because the tested Linux WebKit ICE stack rejected the lab CA. Physical Safari remains unverified.
-- **Not yet verified:** No real plugin catalog or public release, no physical macOS/iOS Safari verification, and no physical two-home (cross-NAT WAN) pilot yet.
+- **Pending field testing:** Physical macOS/iOS Safari TURN TLS and the two-home (cross-NAT WAN) pilot.
 - **Dev & deployment templates:** Disposable Caddy (for local HTTPS) and optional Coturn in local test setups are dev tooling only—not personal or production infrastructure. The Coturn examples under [examples/coturn/](examples/coturn/README.md) are unverified reference templates and have not been tested on live hosts or a cluster.
 
 | Client / Matrix | Lab / Support Status |

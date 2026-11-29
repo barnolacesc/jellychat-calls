@@ -66,7 +66,8 @@ The distribution pipeline SHALL NOT publish public releases, push release tags, 
 
 - **WHEN** all single-host Docker, ABI, catalog, and Playwright checks pass
 - **THEN** the verification record marks single-host lab evidence complete and records `physical-pilot: missing`
-- **AND** public distribution remains held in non-publishing mode until physical two-network pilot evidence is attached
+- **AND** stable distribution remains held until physical two-network pilot evidence is attached
+- **AND** the maintainer MAY approve a specifically identified experimental prerelease before the physical pilot, provided it documents the missing pilot, physical Safari TURN TLS status, runtime image risks, and recommendation against production use
 
 
 ### Requirement: Immutable releases and exact source provenance

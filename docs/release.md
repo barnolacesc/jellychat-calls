@@ -1,6 +1,8 @@
 # Release guide
 
-The future public repository is [barnolacesc/jellychat-calls](https://github.com/barnolacesc/jellychat-calls). Publishing requires maintainer approval and the manual setup below. Catalog updates use separate [stable](../catalog/stable/manifest.json) and [preview](../catalog/preview/manifest.json) manifests.
+The public repository is [barnolacesc/jellychat-calls](https://github.com/barnolacesc/jellychat-calls). Publishing requires maintainer approval and the setup below. Catalog updates use separate [stable](../catalog/stable/manifest.json) and [preview](../catalog/preview/manifest.json) manifests.
+
+The initial experimental alpha has explicit maintainer authorization to precede the physical two-home pilot. Physical Safari TURN TLS remains unverified. The pilot and review of the [outstanding runtime security risks](runtime-image-security.md) remain gates for a stable release.
 
 ## Version and changelog
 

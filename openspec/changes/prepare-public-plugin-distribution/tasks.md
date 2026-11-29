@@ -27,6 +27,7 @@
 - [ ] Complete real Safari WebRTC + TURN TLS verification on macOS/iOS (distinguished from Linux WebKit synthetic-capture run where TURN TLS did not connect). *(Evidence placeholder: `<attach-safari-verification-report>`)*
 - [ ] Complete user's real two-home physical-device pilot (`physical-pilot: open`) with real camera/microphone hardware over separate networks and Coturn TLS. *(Evidence placeholder: `<attach-two-home-pilot-report>`)*
 - [ ] Obtain mandatory maintainer release authorizations before lifting the `no-publish` hold (no public release, tag push, or upstream PR may occur beforehand). *(Evidence placeholder: `<attach-release-authorization-record>`)*
+- [x] Record maintainer authorization for the first experimental alpha before the two-home pilot. This authorization applies only after publication checks and hosted CI pass and does not approve a stable release or production deployment.
 
 ## 5. Rollback Plan
 - [x] **Lab rollback**: Run `infra/dev destroy` and remove only the disposable subdirectory under `<repo>/.local/`; no host Jellyfin server or host trust store is modified.
