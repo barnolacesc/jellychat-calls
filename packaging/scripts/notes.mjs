@@ -23,7 +23,7 @@ export function extractNotesFromChangelog(changelogPath, semver) {
   const raw = fs.readFileSync(changelogPath, "utf8").replace(/\r\n/g, "\n");
   const escapedSemver = semver.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const headingRe = new RegExp(
-    `^##\\s+(?:\\[?${TAG_PREFIX}${escapedSemver}\\]?|\\[?${escapedSemver}\\]?)(?:\\([^)]*\\))?(?:\\s+.*)?$`,
+    `^##[ \\t]+(?:\\[?${TAG_PREFIX}${escapedSemver}\\]?|\\[?${escapedSemver}\\]?)(?:\\([^\\r\\n)]*\\))?(?:[ \\t]+.*)?$`,
     "m"
   );
   const match = headingRe.exec(raw);
