@@ -4,9 +4,25 @@ All notable changes to JellyChat Calls will be documented in this file.
 
 Releases use the namespaced `calls-v<semver>` tag format and map monotonically to 4-part Jellyfin plugin versions.
 
+## [0.1.0-alpha.3](https://github.com/barnolacesc/jellychat-calls/compare/calls-v0.1.0-alpha.1...calls-v0.1.0-alpha.3) (2026-11-29)
+
+This is an experimental preview for Jellyfin 12.x. Jellyfin displays plugin version `0.1.0.1003`. It carries the call-control improvements prepared for alpha.2. Alpha.2 has a protected source tag and was never published.
+
+- Both participants see an avatar when either viewer turns off their camera. Call audio and synchronized playback continue independently.
+- A red handset identifies **End call** in expanded and collapsed overlays. The control is keyboard-accessible and has a larger touch target.
+- Release verification checks the plugin ZIP and corresponding source against the exact build before publication approval.
+
+Use a private test server with trusted HTTPS. Production use is discouraged during alpha. Real-world two-home testing of this build and physical Safari TURN TLS verification are pending. Review the [documented runtime image risks](https://github.com/barnolacesc/jellychat-calls/blob/main/docs/runtime-image-security.md). Private watch-party access remains deferred. Manage SyncPlay access through Jellyfin's per-user permissions.
+
+Add the [experimental catalog](https://raw.githubusercontent.com/barnolacesc/jellychat-calls/main/catalog/preview/manifest.json) under **Dashboard → Plugins → Repositories** in Jellyfin 12.x. Install JellyChat Calls, restart Jellyfin, and refresh both viewers' browsers. For a manual install, verify the ZIP against its SHA-256 sidecar. See [installation and rollback](https://github.com/barnolacesc/jellychat-calls#install-upgrade-and-rollback).
+
+### Bug Fixes
+
+* **release:** verify build digests before publication ([94c2f28](https://github.com/barnolacesc/jellychat-calls/commit/94c2f28239f0cc22ca3b71a66d06d4c560001972))
+
 ## [0.1.0-alpha.2](https://github.com/barnolacesc/jellychat-calls/compare/calls-v0.1.0-alpha.1...calls-v0.1.0-alpha.2) (2026-11-29)
 
-This is an experimental preview for Jellyfin 12.x. Jellyfin displays plugin version `0.1.0.1002`.
+This candidate was tagged and superseded by alpha.3 before publication. Its Jellyfin plugin version was `0.1.0.1002`.
 
 - Both participants see an avatar when either viewer turns off their camera. Call audio and synchronized playback continue independently.
 - A red handset identifies **End call** in expanded and collapsed overlays. The control is keyboard-accessible and has a larger touch target.
