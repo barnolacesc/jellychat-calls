@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -136,6 +137,26 @@ test("packagePlugin produces bit-for-bit reproducible ZIPs with root notices, li
     assert.ok(sourceMap.legalDigestsSha256.LICENSE);
     assert.ok(sourceMap.legalDigestsSha256["ATTRIBUTION.md"]);
     assert.ok(sourceMap.legalDigestsSha256["THIRD_PARTY_NOTICES.md"]);
+
+    const sourceName = `jellychat-calls-${commonArgs.semver}-source.tar.gz`;
+    const source = Buffer.from("source archive fixture");
+    const sourceSha256 = crypto.createHash("sha256").update(source).digest("hex");
+    fs.writeFileSync(path.join(out1, sourceName), source);
+    fs.writeFileSync(path.join(out1, `${sourceName}.sha256`), `${sourceSha256}  ${sourceName}\n`);
+    const verifier = path.join(REPO_ROOT, "packaging/scripts/verify-release.mjs");
+    const verify = (...digests) => spawnSync(process.execPath, [verifier, out1, commonArgs.semver, commonArgs.sourceCommit, ...digests], { encoding: "utf8" });
+    assert.equal(verify(actualSha256, sourceSha256).status, 0);
+    for (const [digests, error] of [
+      [["", sourceSha256], /valid ZIP SHA-256 from the build job is required/],
+      [[actualSha256], /valid source archive SHA-256 from the build job is required/],
+      [[actualSha256, ""], /valid source archive SHA-256 from the build job is required/],
+      [[actualSha256, "bad"], /valid source archive SHA-256 from the build job is required/],
+      [[actualSha256, "0".repeat(64)], /Source archive digest does not match the build job/]
+    ]) {
+      const result = verify(...digests);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, error);
+    }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

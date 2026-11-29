@@ -85,3 +85,12 @@ The GitHub workflow SHALL require manual approval and repository immutability be
 - **WHEN** Release Please proposes a newer prerelease SemVer in both version sources
 - **THEN** packaging derives and verifies the distinct four-part plugin version
 - **AND** a separately approved release uses the preview channel and leaves the latest stable release unchanged
+
+### Requirement: Verify release digests across jobs
+
+Before requesting approval to publish, the release workflow SHALL verify the downloaded artifacts using the ZIP and corresponding-source SHA-256 outputs from the guarded build. Missing, malformed, or mismatched digests SHALL block publication.
+
+#### Scenario: Build output is absent
+
+- **WHEN** the guarded build fails to provide either required digest
+- **THEN** the workflow fails before requesting approval to publish and cannot update the public preview catalog

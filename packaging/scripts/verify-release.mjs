@@ -47,5 +47,10 @@ export function verifyRelease(directory, semver, commit, expectedZipDigest, { zi
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [directory, semver, commit, digest, expectedSourceDigest] = process.argv.slice(2);
-  verifyRelease(directory, semver, commit, digest === "--zip-only" ? undefined : digest, { zipOnly: digest === "--zip-only", expectedSourceDigest });
+  const zipOnly = digest === "--zip-only";
+  if (!zipOnly) {
+    assert.match(digest ?? "", /^[a-f0-9]{64}$/, "A valid ZIP SHA-256 from the build job is required");
+    assert.match(expectedSourceDigest ?? "", /^[a-f0-9]{64}$/, "A valid source archive SHA-256 from the build job is required");
+  }
+  verifyRelease(directory, semver, commit, zipOnly ? undefined : digest, { zipOnly, expectedSourceDigest });
 }

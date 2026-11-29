@@ -218,17 +218,18 @@ jobs:
           echo "${RESULT}"
           ZIP_NAME=$(printf '%s' "${RESULT}" | jq -r '.zipName')
           ZIP_SHA256=$(printf '%s' "${RESULT}" | jq -r '.sha256')
-          node packaging/scripts/verify-release.mjs out/calls-dist "${EXPECTED_SEMVER}" "${GITHUB_SHA}" --zip-only
           git archive --format=tar.gz --prefix="jellychat-calls-${EXPECTED_SEMVER}/" \
             -o "out/calls-dist/jellychat-calls-${EXPECTED_SEMVER}-source.tar.gz" "${GITHUB_SHA}"
           (
             cd out/calls-dist
             sha256sum "jellychat-calls-${EXPECTED_SEMVER}-source.tar.gz" > "jellychat-calls-${EXPECTED_SEMVER}-source.tar.gz.sha256"
           )
+          read -r SOURCE_SHA256 _ < "out/calls-dist/jellychat-calls-${EXPECTED_SEMVER}-source.tar.gz.sha256"
+          node packaging/scripts/verify-release.mjs out/calls-dist "${EXPECTED_SEMVER}" "${GITHUB_SHA}" "${ZIP_SHA256}" "${SOURCE_SHA256}"
           {
             echo "zip_name=${ZIP_NAME}"
             echo "zip_sha256=${ZIP_SHA256}"
-            echo "source_sha256=$(cut -d  -f 1 "out/calls-dist/jellychat-calls-${EXPECTED_SEMVER}-source.tar.gz.sha256")"
+            echo "source_sha256=${SOURCE_SHA256}"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Upload Byte-Tested Release Artifacts
@@ -239,11 +240,43 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  verify-build-artifacts:
+    name: "Verify Downloaded Build Artifacts & Digest Outputs"
+    needs: guarded-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Exact Triggering Commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - name: Download Byte-Tested Release Artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: calls-release-${{ needs.guarded-build.outputs.semver }}
+          path: out/calls-dist
+
+      - name: Verify downloaded artifacts
+        env:
+          SEMVER: ${{ needs.guarded-build.outputs.semver }}
+          ZIP_SHA256: ${{ needs.guarded-build.outputs.zip_sha256 }}
+          SOURCE_SHA256: ${{ needs.guarded-build.outputs.source_sha256 }}
+        run: node packaging/scripts/verify-release.mjs out/calls-dist "${SEMVER}" "${GITHUB_SHA}" "${ZIP_SHA256}" "${SOURCE_SHA256}"
+
   publish:
     name: "Attest & Publish Approved Release"
     needs:
       - preflight
       - guarded-build
+      - verify-build-artifacts
     runs-on: ubuntu-latest
     if: >-
       needs.preflight.outputs.release_enabled == 'true' &&

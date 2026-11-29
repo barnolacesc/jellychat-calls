@@ -111,3 +111,26 @@ test("Release Please prepares versions only, with a calls-v tag namespace and se
   assert.match(release, /github\.repository == 'barnolacesc\/jellychat-calls'/);
   assert.doesNotMatch(release, /--clobber|--force-with-lease/);
 });
+
+test("release verifies both build digest outputs before approval and again before publication", () => {
+  const release = fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/release.yaml"), "utf8");
+  const [, build, verify, publish] = release.split(/^  (?:guarded-build|verify-build-artifacts|publish):\s*$/m);
+  assert.match(verify, /^    needs: guarded-build$/m);
+  assert.match(verify, /^    permissions:\n      contents: read$/m);
+  assert.doesNotMatch(verify, /environment:|secrets\.|:\s*write$/m);
+  assert.match(publish, /^    needs:\n      - preflight\n      - guarded-build\n      - verify-build-artifacts$/m);
+  assert.match(publish, /^    environment: calls-release$/m);
+
+  for (const digest of ["zip_sha256", "source_sha256"]) {
+    assert.ok(build.includes(digest + ": ${{ steps.package.outputs." + digest + " }}"));
+    assert.match(build, new RegExp('echo "' + digest + '=\\$\\{' + digest.toUpperCase() + '\\}"'));
+    const binding = digest.toUpperCase() + ": ${{ needs.guarded-build.outputs." + digest + " }}";
+    assert.ok(verify.includes(binding), binding);
+    assert.equal(publish.split(binding).length - 1, 2, binding);
+  }
+  const verifyCommand = 'node packaging/scripts/verify-release.mjs out/calls-dist "${SEMVER}" "${GITHUB_SHA}" "${ZIP_SHA256}" "${SOURCE_SHA256}"';
+  assert.ok(verify.includes(verifyCommand));
+  assert.ok(publish.includes(verifyCommand));
+  assert.ok(publish.indexOf(verifyCommand) < publish.indexOf("uses: actions/attest@"));
+  assert.ok(publish.includes(verifyCommand.replace("verify-release.mjs", "publish-release.mjs")));
+});
