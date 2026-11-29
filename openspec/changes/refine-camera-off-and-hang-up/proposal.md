@@ -7,7 +7,7 @@ Turning off the camera stops local capture, but the recipient can continue to se
 ## Scope
 
 - Show a camera-off avatar for the local viewer and for the other participant after an explicit camera-off toggle. Restore the preview and peer feed after explicit re-enable.
-- Use a downward handset for the end-call action with a clear accessible name, focus indicator, and a 40-pixel target in both expanded and collapsed overlays.
+- Use a downward handset for the end-call action with a clear accessible name, focus indicator, and a target of at least 40 by 40 CSS pixels in both expanded and collapsed overlays.
 - Verify actual media, capture cleanup, and independent movie playback in the disposable browser suite.
 
 The trust boundary stays the accepted two-person call. The camera indicator uses an encrypted WebRTC data channel on the existing peer connection with two accepted values. It cannot request capture, act as an authorization decision, or change playback. Call setup, TURN credential lifetime, server-side signaling scope and revocation, Jellyfin 12 ABI, and media recovery limits stay as before. Older clients can still use media and will fall back to their existing track-based display.

@@ -242,10 +242,17 @@ export async function runCoreMediaAndAuthMatrix({
       ]);
       const endCall = left.panel.getByRole("button", { name: "End call", exact: true });
       const expandedTarget = await endCall.boundingBox();
-      assert.ok(expandedTarget && expandedTarget.width >= 40 && expandedTarget.height >= 40);
+      assert.ok(
+        expandedTarget && expandedTarget.width >= 40 && expandedTarget.height >= 40,
+        `Expanded hang-up target must be at least 40×40: ${JSON.stringify(expandedTarget)}`
+      );
       await left.panel.getByRole("button", { name: "Collapse call overlay" }).click();
+      await left.panel.getByRole("button", { name: "Expand call overlay" }).waitFor({ state: "visible" });
       const collapsedTarget = await endCall.boundingBox();
-      assert.ok(collapsedTarget && collapsedTarget.width >= 40 && collapsedTarget.height >= 40);
+      assert.ok(
+        collapsedTarget && collapsedTarget.width >= 40 && collapsedTarget.height >= 40,
+        `Collapsed hang-up target must be at least 40×40: ${JSON.stringify(collapsedTarget)}`
+      );
       await endCall.focus();
       await endCall.press("Enter");
       await Promise.all([assertReleased(left.page), assertReleased(right.page)]);

@@ -283,8 +283,9 @@ video.jc-call-local{transform:scaleX(-1)}
 .jc-call-icon[data-active="0"]{background:rgba(217,72,72,.18);color:#ffb3b0}
 .jc-call-icon[data-active="1"]{background:var(--jc-hover);color:var(--jc-tx)}
 .jc-call-icon[aria-expanded="true"]{background:var(--jc-soft);color:var(--jc-ac)}
-.jc-call-icon.danger{min-width:40px;min-height:40px;background:#b72e39;color:#fff}
+.jc-call-icon.danger{min-width:42px;min-height:42px;background:#b72e39;color:#fff}
 .jc-call-icon.danger:hover{background:#a62630}
+.jc-call-icon.danger .jc-i{width:20px;height:20px}
 
 .jc-call-pill{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 12px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .jc-call-pill-info{flex:1;min-width:0;display:flex;flex-direction:column;margin-right:4px}
