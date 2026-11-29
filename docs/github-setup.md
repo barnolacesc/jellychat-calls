@@ -58,7 +58,7 @@ Follow [Security for GitHub Actions](https://docs.github.com/en/actions/security
 - **Fork PR approvals:** Under **Settings → Actions → General → Fork pull request workflows from outside collaborators**, choose **Require approval for all outside collaborators**.
 - **Immutable Action SHA pinning:**
   - First-party Actions in `.github/workflows/build.yaml` are pinned to full 40-character commit SHAs (`actions/checkout`, `actions/setup-node`, `actions/setup-dotnet`).
-  - Containerized Gitleaks uses the pinned `ghcr.io/gitleaks/gitleaks` `v8.24.2` `linux/amd64` SHA-256 digest; Trivy CLI `v0.76.2` is verified against the official SHA-256 checksum of `trivy_0.76.2_checksums.txt` before extracting.
+  - Containerized Gitleaks uses the pinned `ghcr.io/gitleaks/gitleaks` `v8.30.1` image index. Trivy CLI `v0.76.2` is verified against the official SHA-256 checksum of `trivy_0.76.2_checksums.txt` before extracting.
   - Under **Settings → Actions → General**, restrict allowed actions and enable SHA-pinning enforcement where supported by your repository/organization plan.
 - **No overlap with `release.yaml`:** `.github/workflows/release.yaml` is owned by packaging and uses Release Please for version PRs, builds ZIP and source artifacts, and publishes immutable releases and catalog proposals. Non-publishing CI never creates releases, pushes commits, or modifies `manifest.json` / `build.yaml` / `Directory.Build.props`.
 
