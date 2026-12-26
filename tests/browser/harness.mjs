@@ -759,6 +759,47 @@ export async function toggleCamera(view, targetState) {
   await overlay.getByRole("button", { name: nextPattern }).first().waitFor({ state: "visible", timeout: 10_000 });
 }
 
+export async function dragCallLarger(page, panel, { pixels = 80, touch = false } = {}) {
+  const grip = panel.getByRole("slider", { name: "Resize call overlay" });
+  const start = await panel.boundingBox();
+  const handle = await grip.boundingBox();
+  assert.ok(start && handle && handle.width >= 40 && handle.height >= 40);
+  const x = handle.x + handle.width / 2;
+  const y = handle.y + handle.height / 2;
+  // Wrapped subtitle rows leave different amounts of room above the movie in each engine.
+  const maximum = Number(await grip.getAttribute("aria-valuemax"));
+  const expected = Math.min(start.width + pixels, maximum);
+  assert.ok(expected >= start.width + 32, "Expected room to enlarge the call by at least one size step");
+  const dx = x > start.x + start.width / 2 ? pixels : -pixels;
+  const dy = y > start.y + start.height / 2 ? pixels * 9 / 16 : -pixels * 9 / 16;
+  if (touch) {
+    const client = await page.context().newCDPSession(page);
+    try {
+      await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx, y: y + dy }] });
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally {
+      await client.detach();
+    }
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 6 });
+    await page.mouse.up();
+  }
+  await page.waitForFunction(w => Math.abs(document.querySelector(".jc-call")?.offsetWidth - w) <= 2,
+    expected, { timeout: 5000 });
+  const resized = await panel.boundingBox();
+  const stage = await panel.locator(".jc-call-stage").boundingBox();
+  assert.ok(Math.abs(resized.width - expected) <= 2);
+  assert.ok(Math.abs(stage.width * 9 / 16 - stage.height) <= 1);
+  const fixedX = box => dx > 0 ? box.x : box.x + box.width;
+  const fixedY = box => dy > 0 ? box.y : box.y + box.height;
+  assert.ok(Math.abs(fixedX(resized) - fixedX(start)) <= 2, "The anchored side moved horizontally");
+  assert.ok(Math.abs(fixedY(resized) - fixedY(start)) <= 2, "The anchored side moved vertically");
+  return { start, resized };
+}
+
 export async function hangUp(view) {
   const surface = callSurface(view.page);
   const btn = surface.getByRole("button", { name: /Hang up|End call|Leave call|^End$|^Cancel$/i }).first();

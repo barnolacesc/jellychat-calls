@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { visibleSubtitleTop } from "../core/host";
 import type { Side } from "../core/types";
 import { Avatar } from "./Avatar";
+import { anchorCall, callOffsets, callSize, minimumCallWidth, type CallPosition } from "./callLayout";
+import { CallResize } from "./CallResize";
 import {
+  loadSavedCallWidth,
   loadSavedCorner,
   normalizeCallCorner,
+  saveCallWidth,
   saveCorner,
   statusLabel,
   useAudioVolumes,
@@ -26,8 +30,6 @@ type Props = {
   onVideo: boolean;
   nativeFullscreen: boolean;
 };
-
-type Coords = { x: number; y: number };
 
 const cornerLabels: Array<{ id: CallCorner; label: string; short: string }> = [
   { id: "top-left", label: "Top left", short: "TL" },
@@ -76,13 +78,19 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
   const session = useCall();
   const { state, phase, peerName, statusDismissed } = session;
   const call = state.call;
+  const activeCall = phase === "connecting" || phase === "connected" || phase === "reconnecting";
 
   const [collapsed, setCollapsed] = useState(false);
   const [trayOpen, setTrayOpen] = useState(false);
   const [audioId, setAudioId] = useState("");
   const [videoId, setVideoId] = useState("");
   const [corner, setCorner] = useState<CallCorner>(() => loadSavedCorner() || (dockSide === "right" ? "top-left" : "top-right"));
-  const [coords, setCoords] = useState<Coords | null>(null);
+  const [coords, setCoords] = useState<CallPosition | null>(null);
+  const [preferredWidth, setPreferredWidth] = useState(loadSavedCallWidth);
+  const [previewWidth, setPreviewWidth] = useState<number | null>(null);
+  const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const [subtitleTop, setSubtitleTop] = useState<number | null>(null);
+  const [fixed, setFixed] = useState({ width: 0, height: 0 });
   const [dragging, setDragging] = useState(false);
 
   const rootRef = useRef<HTMLElement>(null);
@@ -95,7 +103,7 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
     startY: number;
     originX: number;
     originY: number;
-    lastCoords: Coords | null;
+    lastCoords: CallPosition | null;
     captureTarget: HTMLElement | null;
   } | null>(null);
 
@@ -122,30 +130,43 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
     callVolume: volumes.callVolume
   };
 
-  const getSafeBounds = useCallback(() => {
-    const mobile = window.innerWidth <= 640;
-    const margin = mobile ? 12 : 16;
-    const left = docked && chatOpen && dockSide === "left" && !mobile ? dockWidth + 16 : margin;
-    const right = docked && chatOpen && dockSide === "right" && !mobile ? dockWidth + 16 : margin;
-    const top = mobile ? 60 : 64;
-    const subtitleTop = portraitPlayback ? visibleSubtitleTop() : null;
-    const reservedBottom = onVideo ? (portrait ? 184 : mobile ? 104 : 116) : margin;
-    const bottom = subtitleTop === null ? reservedBottom : Math.max(reservedBottom, window.innerHeight - subtitleTop + margin);
-    return { left, right, top, bottom };
-  }, [chatOpen, dockSide, dockWidth, docked, onVideo, portrait, portraitPlayback]);
+  const expanded = activeCall && !collapsed;
+  const commitWidth = (width: number | null) => {
+    setPreferredWidth(width);
+    saveCallWidth(width);
+  };
 
-  const clampCoords = useCallback((next: Coords): Coords => {
-    const rect = rootRef.current?.getBoundingClientRect();
-    const width = rect?.width || 280;
-    const height = rect?.height || 200;
-    const safe = getSafeBounds();
-    const maxX = Math.max(safe.left, window.innerWidth - width - safe.right);
-    const maxY = Math.max(safe.top, window.innerHeight - height - safe.bottom);
-    return {
-      x: Math.min(maxX, Math.max(safe.left, Math.round(next.x))),
-      y: Math.min(maxY, Math.max(safe.top, Math.round(next.y)))
+  const mobile = viewport.width <= 640;
+  const margin = mobile ? 12 : 16;
+  const dock = docked && chatOpen && !mobile ? Math.min(dockWidth, viewport.width - 2 * margin - minimumCallWidth) : 0;
+  const left = margin + (dockSide === "left" ? dock : 0);
+  const right = margin + (dockSide === "right" ? dock : 0);
+  const top = mobile ? 60 : 64;
+  const reservedBottom = onVideo ? (portrait ? 184 : mobile ? 104 : 116) : margin;
+  const bottom = !portraitPlayback || subtitleTop === null ? reservedBottom : Math.max(reservedBottom, viewport.height - subtitleTop + margin);
+  const width = Math.max(0, viewport.width - left - right);
+  const height = Math.max(0, Math.floor(viewport.height - top - bottom));
+  const positionAt = useCallback((x: number, y: number, panel: DOMRect) =>
+    anchorCall(x - left, y - top, panel, { width, height }), [left, top, width, height]);
+
+  // Measure only the non-video rows. Their height depends on the theme and touch controls.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const rows = expanded
+      ? Array.from(root.querySelectorAll<HTMLElement>(".jc-call-head, .jc-call-controls, .jc-call-banner"))
+      : [root];
+    const measure = () => {
+      const width = expanded ? 0 : root.offsetWidth;
+      const height = rows.reduce((sum, row) => sum + row.offsetHeight, 0);
+      setFixed(prev => prev.width === width && prev.height === height ? prev : { width, height });
     };
-  }, [getSafeBounds]);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    rows.forEach(row => observer.observe(row));
+    return () => observer.disconnect();
+  }, [expanded, nativeFullscreen, phase, statusDismissed]);
 
   // Reset transient UI state when returning to idle.
   useEffect(() => {
@@ -172,23 +193,22 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
     return () => clearTimeout(timer);
   }, [phase, statusDismissed, state.status, session]);
 
-  // Keep custom coordinates clamped when viewport, dock, or video state changes.
-  useEffect(() => {
-    if (!coords) return;
-    const sync = () => setCoords((prev) => {
-      if (!prev) return null;
-      const next = clampCoords(prev);
-      return prev.x === next.x && prev.y === next.y ? prev : next;
-    });
+  // Notify snapped and freely positioned panels when the usable video area changes.
+  useLayoutEffect(() => {
+    if (phase === "idle") return;
+    const sync = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
     window.addEventListener("resize", sync);
-    // Cue text may wrap or change height without a viewport resize.
-    const cueTimer = portraitPlayback ? window.setInterval(sync, 250) : null;
     sync();
-    return () => {
-      window.removeEventListener("resize", sync);
-      if (cueTimer !== null) window.clearInterval(cueTimer);
-    };
-  }, [coords !== null, clampCoords, portraitPlayback]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => window.removeEventListener("resize", sync);
+  }, [phase]);
+
+  useLayoutEffect(() => {
+    if (!portraitPlayback || !activeCall) return;
+    const sync = () => setSubtitleTop(visibleSubtitleTop());
+    sync();
+    const timer = window.setInterval(sync, 250);
+    return () => window.clearInterval(timer);
+  }, [portraitPlayback, activeCall, viewport]);
 
   // Keep the persistent remote audio sink synced with independent call volume & mute controls.
   useEffect(() => {
@@ -252,10 +272,12 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
     if (drag.pointerId !== undefined && pointerId !== undefined && pointerId !== drag.pointerId) return;
     const dx = clientX - drag.startX;
     const dy = clientY - drag.startY;
-    const next = clampCoords({ x: drag.originX + dx, y: drag.originY + dy });
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const next = positionAt(drag.originX + dx, drag.originY + dy, rect);
     drag.lastCoords = next;
-    setCoords((prev) => (prev && prev.x === next.x && prev.y === next.y ? prev : next));
-  }, [clampCoords]);
+    setCoords(next);
+  }, [positionAt]);
 
   const finishDrag = useCallback((pointerId?: number) => {
     const drag = dragRef.current;
@@ -270,23 +292,11 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
         /* already released */
       }
     }
-    if (!drag.lastCoords) return;
-    const rect = rootRef.current?.getBoundingClientRect();
-    const width = rect?.width || 280;
-    const height = rect?.height || 200;
-    const left = drag.lastCoords.x;
-    const top = drag.lastCoords.y;
-    const right = left + width;
-    const bottom = top + height;
-    const safe = getSafeBounds();
-    const nearLeft = Math.abs(left - safe.left) < 22;
-    const nearRight = Math.abs(window.innerWidth - right - safe.right) < 22;
-    const nearTop = Math.abs(top - safe.top) < 22;
-    const nearBottom = Math.abs(window.innerHeight - bottom - safe.bottom) < 22;
-    if ((nearLeft || nearRight) && (nearTop || (!portraitPlayback && nearBottom))) {
-      chooseCorner(`${nearTop ? "top" : "bottom"}-${nearLeft ? "left" : "right"}` as CallCorner);
+    const position = drag.lastCoords;
+    if (position && position.x < 22 && position.y < 22 && (!portraitPlayback || position.corner.startsWith("top"))) {
+      chooseCorner(position.corner);
     }
-  }, [chooseCorner, getSafeBounds, portraitPlayback]);
+  }, [chooseCorner, portraitPlayback]);
 
   useEffect(() => {
     if (!dragging) return;
@@ -305,7 +315,7 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
   const onDragDown = (event: React.PointerEvent<HTMLElement>) => {
     const target = event.target as HTMLElement | null;
     const interactive = target?.closest("button, a, input, select, textarea, [role='slider']");
-    if (event.button !== 0 || (interactive && interactive !== event.currentTarget && !interactive.classList.contains("jc-call-drag"))) {
+    if (event.button !== 0 || !event.isPrimary || dragRef.current || (interactive && interactive !== event.currentTarget && !interactive.classList.contains("jc-call-drag"))) {
       return;
     }
     const rect = rootRef.current?.getBoundingClientRect();
@@ -360,21 +370,26 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
     const step = 24;
     const dx = key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0;
     const dy = key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0;
-    setCoords(clampCoords({ x: rect.left + dx, y: rect.top + dy }));
+    setCoords(positionAt(rect.left + dx, rect.top + dy, rect));
   };
 
   if (!session.enabled) return null;
   if (phase === "idle" || (phase === "ended" && statusDismissed)) return null;
 
-  const safe = getSafeBounds();
-  const placementStyle: CSSProperties = coords
-    ? { left: coords.x, top: coords.y, right: "auto", bottom: "auto" }
-    : {
-        top: effectiveCorner.startsWith("top") ? safe.top : "auto",
-        bottom: effectiveCorner.startsWith("bottom") ? safe.bottom : "auto",
-        left: effectiveCorner.endsWith("left") ? safe.left : "auto",
-        right: effectiveCorner.endsWith("right") ? safe.right : "auto"
-      };
+  const anchor = coords?.corner ?? effectiveCorner;
+  const { x, y } = callOffsets({ width, height }, coords, fixed, expanded);
+  const space = { width: width - x, height: height - y };
+  const size = callSize(viewport, space, onVideo, previewWidth ?? preferredWidth, fixed.height);
+  const sideTray = trayOpen && space.height < 330 && space.width - size.width >= 248;
+  const canResize = expanded && !trayOpen && size.max > size.min;
+  const placementStyle: CSSProperties = {
+    top: anchor.startsWith("top") ? top + y : "auto",
+    bottom: anchor.startsWith("bottom") ? bottom + y : "auto",
+    left: anchor.endsWith("left") ? left + x : "auto",
+    right: anchor.endsWith("right") ? right + x : "auto",
+    ...(expanded && { width: size.width, maxHeight: space.height }),
+    ...(sideTray && { "--jc-tray-height": space.height + "px" })
+  };
 
   if (phase === "ended") {
     return (
@@ -397,7 +412,6 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
 
   const captureIssue = (state as typeof state & { captureIssue?: CaptureIssue }).captureIssue ?? null;
   const label = statusLabel(phase, state.status, captureIssue);
-  const activeCall = phase === "connecting" || phase === "connected" || phase === "reconnecting";
   const visibleCorners = portraitPlayback ? cornerLabels.filter((item) => item.id.startsWith("top")) : cornerLabels;
 
   return (
@@ -409,6 +423,10 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
       data-on-video={onVideo ? "1" : "0"}
       data-custom-pos={coords ? "1" : "0"}
       data-dragging={dragging ? "1" : "0"}
+      data-anchor={anchor}
+      data-resizable={canResize ? "1" : undefined}
+      data-side-tray={sideTray ? "1" : undefined}
+      data-compact={expanded && size.width < 260 ? "1" : undefined}
       style={placementStyle}
       aria-label="Video call"
       onKeyDown={(event) => {
@@ -560,7 +578,11 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
       {activeCall && (
         <>
           {/* Keep the remote video stage and persistent audio sink mounted across collapse. */}
-          <div className={"jc-call-stage" + (collapsed ? " is-hidden" : "")} aria-hidden={collapsed || undefined}>
+          <div
+            className={"jc-call-stage" + (collapsed ? " is-hidden" : "")}
+            data-on-video={onVideo ? "1" : "0"}
+            aria-hidden={collapsed || undefined}
+          >
             <video
               className="jc-call-remote"
               ref={bindRemoteVideo}
@@ -712,6 +734,15 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
                 </button>
               </div>
 
+              {canResize && (
+                <CallResize
+                  anchor={anchor}
+                  {...size}
+                  onPreview={setPreviewWidth}
+                  onCommit={commitWidth}
+                />
+              )}
+
               {trayOpen && (
                 <div className="jc-call-popover" role="region" aria-label="Call audio, devices, and placement">
                   <div className="jc-call-vol">
@@ -836,6 +867,14 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
                           {item.short}
                         </button>
                       ))}
+                    </div>
+                  </div>
+                  <div className="jc-call-corners" role="group" aria-label="Overlay size">
+                    <span>Size</span>
+                    <div className="jc-seg jc-call-size">
+                      <button type="button" aria-label="Make call smaller" disabled={size.width <= size.min} onClick={() => commitWidth(Math.max(size.min, size.width - 32))}>−</button>
+                      <button type="button" aria-label="Reset call size" onClick={() => commitWidth(null)}>Reset</button>
+                      <button type="button" aria-label="Make call larger" disabled={size.width >= size.max} onClick={() => commitWidth(Math.min(size.max, size.width + 32))}>+</button>
                     </div>
                   </div>
                 </div>
