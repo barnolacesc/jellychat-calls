@@ -2,6 +2,11 @@
   "name": "jellychat-video-workspace-tools",
   "private": true,
   "dependencies": {
-    "@fission-ai/openspec": "2.2.0"
+    "@fission-ai/openspec": "2.4.2"
+  },
+  "overrides": {
+    "@fission-ai/openspec@2.4.2": {
+      "skills": "1.11.0"
+    }
   }
 }
