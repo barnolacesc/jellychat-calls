@@ -19,9 +19,9 @@ Film: "Big Buck Bunny", (c) 2008 Blender Foundation, [CC BY 3.0](https://creativ
 
 ### Video calls (synthetic lab preview)
 
-![Jellyfin Web SyncPlay playback of a synthetic test stream with the docked JellyChat Calls panel on the right and a connected two-person picture-in-picture call overlay in the top-left corner](assets/calls-lab.png)
+![A call enlarged to 480 pixels wide in the upper left of the Jellyfin player. The resize grip is in the lower right of the call window. Chat is docked on the right.](assets/calls-lab.png)
 
-*Captured in a disposable Jellyfin 12.4 Chromium lab session using synthetic media.*
+*Captured in a disposable Jellyfin 12.4 Chromium session with synthetic media after [resizing the call window](#resize-the-call-window) from 320 to 480 pixels.*
 
 Quick navigation: [Install, Upgrade & Rollback](#install-upgrade-and-rollback) · [Compatibility](#compatibility-and-verification-scope) · [Architecture](docs/architecture.md) · [Calls & TURN Setup](docs/calls.md) · [Generic Coturn Examples](examples/coturn/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Release](docs/release.md) · [Phase 5 Publication Checklist](docs/phase5-publication-checklist.md)
 
