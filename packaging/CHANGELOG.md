@@ -4,6 +4,22 @@ All notable changes to JellyChat Calls will be documented in this file.
 
 Releases use the namespaced `calls-v<semver>` tag format and map monotonically to 4-part Jellyfin plugin versions.
 
+## [0.1.0-alpha.4](https://github.com/barnolacesc/jellychat-calls/compare/calls-v0.1.0-alpha.3...calls-v0.1.0-alpha.4) (2026-12-27)
+
+This is an experimental preview for Jellyfin 12.x. Jellyfin displays plugin version `0.1.0.1004`.
+
+- Drag the diagonal grip with a finger or mouse to resize both cameras together. You can also use the arrow keys or **Size** in the speaker menu. The opposite corner stays fixed and the browser remembers your preferred width.
+- In portrait playback, the call window leaves room for visible subtitles. Resizing keeps playback and the call running.
+- During a call in fullscreen playback, the page behind the player turns black. Jellyfin’s background returns on exit. This change covers the web page only. The reported white strip in Chrome on a physical iPad still needs verification.
+
+The update preserves the existing call settings and STUN/TURN configuration. It includes [development dependency updates](https://github.com/barnolacesc/jellychat-calls/pull/11).
+
+Use trusted HTTPS on a private test server. Production use is discouraged during alpha. A two-home pilot of this build and TURN TLS verification on physical Safari devices are pending. Review the [runtime image risks](https://github.com/barnolacesc/jellychat-calls/blob/main/docs/runtime-image-security.md).
+
+Back up the plugin configuration before upgrading. Install from the [experimental catalog](https://raw.githubusercontent.com/barnolacesc/jellychat-calls/main/catalog/preview/manifest.json) or verify the manual ZIP against its SHA-256 sidecar. Restart Jellyfin and reload both browsers. See [installation and rollback](https://github.com/barnolacesc/jellychat-calls#install-upgrade-and-rollback).
+
+See the [call window changes and test results](https://github.com/barnolacesc/jellychat-calls/pull/10).
+
 ## [0.1.0-alpha.3](https://github.com/barnolacesc/jellychat-calls/compare/calls-v0.1.0-alpha.1...calls-v0.1.0-alpha.3) (2026-11-29)
 
 This is an experimental preview for Jellyfin 12.x. Jellyfin displays plugin version `0.1.0.1003`. It carries the call-control improvements prepared for alpha.2. Alpha.2 has a protected source tag and was never published.
