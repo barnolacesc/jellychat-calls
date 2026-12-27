@@ -6,10 +6,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CallPanel } from "../ui/CallPanel";
 import { CallContext, loadSavedCallWidth } from "../ui/callState";
 
-function ActiveCall({ onVideo = true }: { onVideo?: boolean }) {
+function ActiveCall({ onVideo = true, phase = "connected" }: { onVideo?: boolean; phase?: "connected" | "reconnecting" }) {
   const session = useContext(CallContext);
   return createElement(CallContext.Provider, {
-    value: { ...session, phase: "connected", enabled: true, peerName: "Viewer" }
+    value: { ...session, phase, enabled: true, peerName: "Viewer" }
   }, createElement(CallPanel, {
     chatOpen: false, dockSide: "right", docked: true, dockWidth: 360, onVideo, nativeFullscreen: false
   }));
@@ -36,8 +36,84 @@ beforeEach(() => {
 afterEach(() => {
   flushSync(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+const advance = (ms: number) => flushSync(() => { vi.advanceTimersByTime(ms); });
+const hidden = () => container.querySelector("aside")!.hasAttribute("data-controls-hidden");
+const wake = (type: string) => flushSync(() => {
+  container.querySelector(".jc-call-stage")!.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+});
+
+it("hides controls only during connected playback, keeping the media and size intact", () => {
+  vi.useFakeTimers();
+  const media = [...container.querySelectorAll("audio, video")];
+  wake("pointermove");
+  advance(3999);
+  expect(hidden()).toBe(false);
+  wake("pointermove");
+  advance(3999);
+  expect(hidden()).toBe(false);
+  advance(1);
+  expect(hidden()).toBe(true);
+  wake("pointerdown");
+  expect(hidden()).toBe(false);
+  advance(4000);
+  expect(hidden()).toBe(true);
+  expect(width()).toBe(320);
+  media.forEach(node => expect(node.isConnected).toBe(true));
+  flushSync(() => root.render(createElement(ActiveCall, { phase: "reconnecting" })));
+  advance(5000);
+  expect(hidden()).toBe(false);
+  flushSync(() => root.render(createElement(ActiveCall, { onVideo: false })));
+  advance(5000);
+  expect(hidden()).toBe(false);
+});
+
+it("reveals controls for keyboard focus and suspends the timer for settings and collapse", () => {
+  vi.useFakeTimers();
+  const click = (name: string) => flushSync(() => {
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!.click();
+  });
+  wake("pointermove");
+  advance(4000);
+  expect(hidden()).toBe(true);
+  flushSync(() => grip().focus());
+  advance(5000);
+  expect(hidden()).toBe(false);
+  flushSync(() => grip().blur());
+  advance(4000);
+  expect(hidden()).toBe(true);
+  wake("pointerdown");
+  const settings = "Audio levels, devices, and placement";
+  click(settings);
+  advance(5000);
+  expect(hidden()).toBe(false);
+  click(settings);
+  click("Collapse call overlay");
+  advance(5000);
+  expect(hidden()).toBe(false);
+  click("Expand call overlay");
+  advance(4000);
+  expect(hidden()).toBe(true);
+});
+
+it("keeps the resize grip available during a long press and restarts the timer on release", () => {
+  vi.useFakeTimers();
+  grip().setPointerCapture = vi.fn();
+  const pointer = (type: string) => flushSync(() => {
+    const event = new MouseEvent(type, { bubbles: true });
+    grip().dispatchEvent(Object.assign(event, { pointerId: 7, isPrimary: true }));
+  });
+  pointer("pointerdown");
+  advance(5000);
+  expect(hidden()).toBe(false);
+  pointer("pointerup");
+  advance(4000);
+  expect(hidden()).toBe(true);
+  expect(loadSavedCallWidth()).toBeNull();
 });
 
 it("marks the call stage for a fullscreen background only during playback, even when collapsed", () => {

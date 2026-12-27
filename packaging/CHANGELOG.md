@@ -8,6 +8,8 @@ Releases use the namespaced `calls-v<semver>` tag format and map monotonically t
 
 This is an experimental preview for Jellyfin 12.x. Jellyfin displays plugin version `0.1.0.1004`.
 
+- Call controls hide after four seconds during playback. Tap the call window, move the pointer over it or tab to a control to bring them back.
+- Remote audio can start as soon as its track arrives, even if video is already playing.
 - Drag the diagonal grip with a finger or mouse to resize both cameras together. You can also use the arrow keys or **Size** in the speaker menu. The opposite corner stays fixed and the browser remembers your preferred width.
 - In portrait playback, the call window leaves room for visible subtitles. Resizing keeps playback and the call running.
 - During a call in fullscreen playback, the page behind the player turns black. Jellyfin’s background returns on exit. This change covers the web page only. The reported white strip in Chrome on a physical iPad still needs verification.

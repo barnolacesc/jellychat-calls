@@ -31,6 +31,8 @@ export function CallResize({ anchor, width, min, max, onPreview, onCommit }: Pro
       return;
     }
     drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, start: width };
+    // Keep controls visible even while the pointer is held still.
+    onPreview(width);
   };
 
   const onDrag = (event: React.PointerEvent<HTMLSpanElement>) => {

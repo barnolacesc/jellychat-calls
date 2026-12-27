@@ -271,6 +271,15 @@ html[data-jc-dock="left"] #reactRoot{margin-left:var(--jc-dock,0)}
 .jc-call-stage{position:relative;width:100%;min-height:0;aspect-ratio:16/9;background:#0b0c10;overflow:hidden;border-radius:var(--jc-card) var(--jc-card) 0 0}
 .jc-call-banner + .jc-call-stage{border-radius:0}
 .jc-call-stage.is-hidden{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden}
+/* The bars stay measurable for resizing. Keyboard focus can reveal them at any time. */
+.jc-call-bars{display:grid;grid-template-rows:1fr;flex:none}
+.jc-call-bars>div{min-height:0;overflow:hidden}
+.jc-call[data-controls-hidden] .jc-call-bars{grid-template-rows:0fr;opacity:0;pointer-events:none}
+.jc-call[data-controls-hidden] .jc-call-resize{opacity:0;pointer-events:none}
+.jc-call[data-controls-hidden] .jc-call-stage{border-radius:var(--jc-card)}
+@media (prefers-reduced-motion:no-preference){
+  .jc-call[data-controls-hidden] .jc-call-bars{transition:grid-template-rows .16s ease-out,opacity .12s ease-out}
+}
 .jc-call-remote{width:100%;height:100%;object-fit:cover;display:block;background:#0b0c10}
 .jc-call-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:linear-gradient(var(--jc-pop),var(--jc-pop)),#0b0c10;color:var(--jc-tx);font-size:12.5px}
 .jc-call-placeholder .jc-av{width:40px;height:40px;font-size:16px}

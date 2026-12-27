@@ -14,6 +14,7 @@ import {
   mediaStats,
   openViewer,
   players,
+  revealCallControls,
   startMediaGesture,
   startPlayback,
   waitForIncomingCall
@@ -196,6 +197,7 @@ async function ensureRealTwoLineCaptionActive(page, videoSelector) {
 }
 
 async function openPlacementPopover(panel) {
+  await revealCallControls(panel.page());
   const settingsBtn = panel.getByRole("button", { name: /Audio levels, devices, and placement/i }).first();
   await settingsBtn.waitFor({ state: "visible", timeout: 10_000 });
   if ((await settingsBtn.getAttribute("aria-expanded")) !== "true") {
@@ -400,6 +402,7 @@ export async function runQaOverlayScenario({
     // Verify saved bottom-left is normalized to top-left in both expanded and collapsed states without clobbering storage.
     assert.equal(await right.panel.getAttribute("data-corner"), "top-left");
     assert.equal(await right.page.evaluate(() => localStorage.getItem("jellychat.call.corner.v1")), "bottom-left");
+    await revealCallControls(right.page, { touch: engine === "chromium" });
     const savedExpandedBox = await assertTopPortraitCaptionClearance(right.page, right.panel, "left", "saved-bottom-normalized-expanded");
     await right.panel.getByRole("button", { name: "Collapse call overlay" }).first().click();
     await right.page.locator("aside.jc-call.collapsed").waitFor({ state: "visible", timeout: 10_000 });

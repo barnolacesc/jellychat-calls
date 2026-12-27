@@ -89,7 +89,9 @@ The SyncPlay group creator owns the room and can set, change, or remove a room p
 
 #### Resize the call window
 
-In source builds after alpha.3, drag the diagonal grip with a finger or mouse to resize both camera views together. The opposite corner stays in place. On a portrait phone, the window stops above visible subtitles.
+Starting with alpha.4, the call controls hide after four seconds of inactivity during playback. Both cameras stay visible. Tap the call window, move the pointer over it or press `Tab` to focus a call control. The controls stay visible while you resize, move the window, adjust settings or use the keyboard.
+
+Drag the diagonal grip with a finger or mouse to resize both camera views together. The opposite corner stays in place. On a portrait phone, the window stops above visible subtitles.
 
 You can also open the speaker menu and use **Size** (−, **Reset**, +), or focus the grip and use the arrow keys. The browser remembers your preferred width when storage is available. Choose **Reset** or press `R` on the grip to restore the default.
 

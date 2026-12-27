@@ -4,6 +4,16 @@ JellyChat Calls adds opt-in two-person WebRTC video calling to SyncPlay rooms. I
 
 When you turn off your camera during a call, both viewers see a camera-off avatar while the microphone and movie continue independently. Turn the camera back on to resume video. The red handset labeled **End call** works in the expanded and collapsed overlays.
 
+## Call controls during playback
+
+Starting with alpha.4, tap the camera view or move the pointer over it to show the controls. You can also use `Tab` to focus a control. Drag the diagonal grip to [resize both views](../README.md#resize-the-call-window) together.
+
+| Controls visible | After four idle seconds |
+| --- | --- |
+| ![Both cameras with call controls and the diagonal resize grip](../assets/calls-controls-lab.png) | ![The two camera views remain at the same width when the controls hide](../assets/calls-idle-lab.png) |
+
+These captures show the same call in a disposable Jellyfin 12.4 session with Chromium test cameras. The controls stay visible while you move or resize the window, adjust settings or use keyboard focus.
+
 ## Status & verification scope
 
 - **Implemented admin controls:**
@@ -13,7 +23,7 @@ When you turn off your camera during a call, both viewers see a camera-off avata
   - `TurnUrls` + `TurnSecretFile` — optional server-side Coturn TURN relay URLs and mounted static-auth-secret file.
 - **Verification scope:**
   - Lab-tested on Jellyfin `12.0` and `12.4` (targeting `12.0.0.0` ABI) with Chromium, Firefox, and Linux WebKit.
-  - **Not yet verified:** No real plugin catalog release, no physical macOS/iOS Safari verification, and no physical two-home (cross-NAT WAN) pilot has been run yet. Verification runs again after this documentation pass.
+  - Alpha builds are available through the [experimental catalog](../catalog/preview/manifest.json). A two-home pilot of alpha.4 and tests on physical devices with Safari and Chrome for iPad remain pending.
 - **Dev tooling vs. product requirements:** Disposable Caddy (for local HTTPS `getUserMedia` testing) and optional Coturn containers are local dev tooling only, not required infrastructure.
 
 ## Admin configuration
