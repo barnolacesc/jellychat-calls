@@ -759,7 +759,27 @@ export async function toggleCamera(view, targetState) {
   await overlay.getByRole("button", { name: nextPattern }).first().waitFor({ state: "visible", timeout: 10_000 });
 }
 
+export async function revealCallControls(page, { touch = false } = {}) {
+  const stage = page.locator(".jc-call[data-controls-hidden] .jc-call-stage");
+  if (!await stage.count()) return;
+  if (touch) {
+    const box = await stage.boundingBox();
+    const client = await page.context().newCDPSession(page);
+    try {
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally {
+      await client.detach();
+    }
+  } else {
+    await stage.hover();
+  }
+  await stage.waitFor({ state: "detached", timeout: 3000 });
+}
+
 export async function dragCallLarger(page, panel, { pixels = 80, touch = false } = {}) {
+  await revealCallControls(page, { touch });
   const grip = panel.getByRole("slider", { name: "Resize call overlay" });
   const start = await panel.boundingBox();
   const handle = await grip.boundingBox();
@@ -801,6 +821,7 @@ export async function dragCallLarger(page, panel, { pixels = 80, touch = false }
 }
 
 export async function hangUp(view) {
+  await revealCallControls(view.page);
   const surface = callSurface(view.page);
   const btn = surface.getByRole("button", { name: /Hang up|End call|Leave call|^End$|^Cancel$/i }).first();
   if (await btn.isVisible().catch(() => false)) {
@@ -998,6 +1019,7 @@ export async function checkPlaybackControls(host, guest, leftPage, rightPage) {
  * regions, scoped transitions, and unobtrusive overlay placement relative to playback controls.
  */
 export async function auditUiPrinciples(page, { viewportMode = "desktop", duringPlayback = false } = {}) {
+  if (duringPlayback) await revealCallControls(page);
   const audit = await page.evaluate(({ movieSelector, isPlayback }) => {
     const vw = window.innerWidth;
     const vh = window.innerHeight;

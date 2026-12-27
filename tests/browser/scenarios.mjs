@@ -17,6 +17,7 @@ import {
   mediaStats,
   openViewer,
   players,
+  revealCallControls,
   startMediaGesture,
   startPlayback,
   toggleCamera,
@@ -244,6 +245,7 @@ export async function runCoreMediaAndAuthMatrix({
         left.page.locator(players).first().evaluate(video => video.currentTime),
         right.page.locator(players).first().evaluate(video => video.currentTime)
       ]);
+      await revealCallControls(left.page);
       const endCall = left.panel.getByRole("button", { name: "End call", exact: true });
       const expandedTarget = await endCall.boundingBox();
       assert.ok(
@@ -711,6 +713,14 @@ export async function runLayoutsAndFullscreenScenario({
       const controls = document.querySelector(".videoOsdBottom");
       return !controls || !controls.getBoundingClientRect().height || Number(getComputedStyle(controls).opacity) < 0.1;
     }, fullscreenStart, { polling: 150, timeout: 15_000 });
+    await left.page.waitForFunction(() => {
+      const panel = document.querySelector(".jc-call[data-controls-hidden]");
+      if (!panel) return false;
+      const stage = panel.querySelector(".jc-call-stage");
+      const grip = panel.querySelector(".jc-call-resize");
+      return stage && grip && getComputedStyle(grip).pointerEvents === "none"
+        && Math.abs(panel.offsetHeight - stage.offsetHeight) <= 1;
+    }, null, { timeout: 6000 });
     const fullscreenLayout = await left.page.evaluate(() => {
       const player = document.querySelector(".videoPlayerContainer").getBoundingClientRect();
       return {
@@ -740,6 +750,7 @@ export async function runLayoutsAndFullscreenScenario({
     assert.equal(fullscreenExited, true, "Expected fullscreen exit to clear document.fullscreenElement.");
     assert.equal(await pageColor(), beforeColor, "Fullscreen background remained after exit.");
     assert.equal((await left.panel.boundingBox()).width, resized.width, "Leaving fullscreen reset the call width");
+    await Promise.all([mediaStats(left.page, "direct", engine), mediaStats(right.page, "direct", engine)]);
 
     const [movieAfterFsLeft, movieAfterFsRight] = await Promise.all([
       readPlaybackState(left.page),

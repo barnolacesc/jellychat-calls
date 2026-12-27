@@ -31,6 +31,8 @@ type Props = {
   nativeFullscreen: boolean;
 };
 
+const controlsIdleMs = 4000;
+
 const cornerLabels: Array<{ id: CallCorner; label: string; short: string }> = [
   { id: "top-left", label: "Top left", short: "TL" },
   { id: "top-right", label: "Top right", short: "TR" },
@@ -131,6 +133,24 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
   };
 
   const expanded = activeCall && !collapsed;
+  const [controlsIdle, setControlsIdle] = useState(false);
+  const controlsTimer = useRef<number | undefined>(undefined);
+  const canHideControls = onVideo && phase === "connected" && !nativeFullscreen
+    && !collapsed && !trayOpen && !dragging && previewWidth === null;
+  const showControls = useCallback(() => {
+    window.clearTimeout(controlsTimer.current);
+    setControlsIdle(false);
+    if (!canHideControls) return;
+    controlsTimer.current = window.setTimeout(() => {
+      if (!rootRef.current?.querySelector(":focus-visible")) setControlsIdle(true);
+    }, controlsIdleMs);
+  }, [canHideControls]);
+
+  useEffect(() => {
+    showControls();
+    return () => window.clearTimeout(controlsTimer.current);
+  }, [showControls, call?.id]);
+
   const commitWidth = (width: number | null) => {
     setPreferredWidth(width);
     saveCallWidth(width);
@@ -423,12 +443,18 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
       data-on-video={onVideo ? "1" : "0"}
       data-custom-pos={coords ? "1" : "0"}
       data-dragging={dragging ? "1" : "0"}
+      data-controls-hidden={canHideControls && controlsIdle ? "1" : undefined}
       data-anchor={anchor}
       data-resizable={canResize ? "1" : undefined}
       data-side-tray={sideTray ? "1" : undefined}
       data-compact={expanded && size.width < 260 ? "1" : undefined}
       style={placementStyle}
       aria-label="Video call"
+      onPointerEnter={showControls}
+      onPointerMoveCapture={showControls}
+      onPointerDownCapture={showControls}
+      onFocusCapture={showControls}
+      onBlurCapture={showControls}
       onKeyDown={(event) => {
         if (event.key === "Escape" && trayOpen) {
           event.stopPropagation();
@@ -656,82 +682,86 @@ export function CallPanel({ chatOpen, dockSide, dockWidth, docked, onVideo, nati
             </div>
           ) : (
             <>
-              <div className="jc-call-head" onPointerDown={onDragDown} onPointerMove={onDragMove} onPointerUp={onDragUp} onPointerCancel={onDragUp}>
-                <div className="jc-call-title">
-                  <span className="jc-call-dot" data-state={phase} aria-hidden="true" />
-                  <b>{peerName}</b>
-                  <output className="jc-call-badge" data-state={phase} aria-live="polite">{label}</output>
-                </div>
-                <div className="jc-call-head-actions">
-                  <span className="jc-call-cap" data-live={localTracks.audioActive ? "1" : "0"} title={localTracks.audioActive ? "Microphone live" : "Microphone off"}>
-                    <Icon name={localTracks.audioActive ? "mic" : "micOff"} />
-                  </span>
-                  <span className="jc-call-cap" data-live={localTracks.videoActive ? "1" : "0"} title={localTracks.videoActive ? "Camera live" : "Camera off"}>
-                    <Icon name={localTracks.videoActive ? "video" : "videoOff"} />
-                  </span>
-                  <button
-                    className="jc-ib jc-call-drag"
-                    type="button"
-                    aria-label="Move call overlay. Use arrow keys to reposition."
-                    title="Drag or use arrow keys to move"
-                    onPointerDown={onDragDown}
-                    onPointerMove={onDragMove}
-                    onPointerUp={onDragUp}
-                    onPointerCancel={onDragUp}
-                    onKeyDown={onHandleKeyDown}
-                    onKeyUp={stopKey}
-                  >
-                    <Icon name="move" />
-                  </button>
-                  <button
-                    className="jc-ib"
-                    type="button"
-                    aria-label="Collapse call overlay"
-                    aria-expanded="true"
-                    title="Collapse"
-                    onClick={() => { setTrayOpen(false); setCollapsed(true); }}
-                  >
-                    <Icon name="minimize" />
-                  </button>
-                </div>
-              </div>
+              <div className="jc-call-bars">
+                <div>
+                  <div className="jc-call-head" onPointerDown={onDragDown} onPointerMove={onDragMove} onPointerUp={onDragUp} onPointerCancel={onDragUp}>
+                    <div className="jc-call-title">
+                      <span className="jc-call-dot" data-state={phase} aria-hidden="true" />
+                      <b>{peerName}</b>
+                      <output className="jc-call-badge" data-state={phase} aria-live="polite">{label}</output>
+                    </div>
+                    <div className="jc-call-head-actions">
+                      <span className="jc-call-cap" data-live={localTracks.audioActive ? "1" : "0"} title={localTracks.audioActive ? "Microphone live" : "Microphone off"}>
+                        <Icon name={localTracks.audioActive ? "mic" : "micOff"} />
+                      </span>
+                      <span className="jc-call-cap" data-live={localTracks.videoActive ? "1" : "0"} title={localTracks.videoActive ? "Camera live" : "Camera off"}>
+                        <Icon name={localTracks.videoActive ? "video" : "videoOff"} />
+                      </span>
+                      <button
+                        className="jc-ib jc-call-drag"
+                        type="button"
+                        aria-label="Move call overlay. Use arrow keys to reposition."
+                        title="Drag or use arrow keys to move"
+                        onPointerDown={onDragDown}
+                        onPointerMove={onDragMove}
+                        onPointerUp={onDragUp}
+                        onPointerCancel={onDragUp}
+                        onKeyDown={onHandleKeyDown}
+                        onKeyUp={stopKey}
+                      >
+                        <Icon name="move" />
+                      </button>
+                      <button
+                        className="jc-ib"
+                        type="button"
+                        aria-label="Collapse call overlay"
+                        aria-expanded="true"
+                        title="Collapse"
+                        onClick={() => { setTrayOpen(false); setCollapsed(true); }}
+                      >
+                        <Icon name="minimize" />
+                      </button>
+                    </div>
+                  </div>
 
-              <div className="jc-call-controls">
-                <button
-                  className="jc-call-icon"
-                  type="button"
-                  aria-label={localTracks.audioActive ? "Turn microphone off" : "Turn microphone on"}
-                  aria-pressed={localTracks.audioActive}
-                  data-active={localTracks.audioActive ? "1" : "0"}
-                  disabled={state.busy}
-                  onClick={() => void session.toggle("audio", audioId || undefined)}
-                >
-                  <Icon name={localTracks.audioActive ? "mic" : "micOff"} />
-                </button>
-                <button
-                  className="jc-call-icon"
-                  type="button"
-                  aria-label={localTracks.videoActive ? "Turn camera off" : "Turn camera on"}
-                  aria-pressed={localTracks.videoActive}
-                  data-active={localTracks.videoActive ? "1" : "0"}
-                  disabled={state.busy}
-                  onClick={() => void session.toggle("video", videoId || undefined)}
-                >
-                  <Icon name={localTracks.videoActive ? "video" : "videoOff"} />
-                </button>
-                <button
-                  className="jc-call-icon"
-                  type="button"
-                  aria-label="Audio levels, devices, and placement"
-                  aria-expanded={trayOpen}
-                  data-active={trayOpen ? "1" : undefined}
-                  onClick={() => setTrayOpen((open) => !open)}
-                >
-                  <Icon name={volumes.callMuted || volumes.callVolume === 0 ? "volumeOff" : "volume"} />
-                </button>
-                <button className="jc-call-icon danger" type="button" aria-label="End call" title="End call" onClick={() => void session.end()}>
-                  <Icon name="phoneOff" />
-                </button>
+                  <div className="jc-call-controls">
+                    <button
+                      className="jc-call-icon"
+                      type="button"
+                      aria-label={localTracks.audioActive ? "Turn microphone off" : "Turn microphone on"}
+                      aria-pressed={localTracks.audioActive}
+                      data-active={localTracks.audioActive ? "1" : "0"}
+                      disabled={state.busy}
+                      onClick={() => void session.toggle("audio", audioId || undefined)}
+                    >
+                      <Icon name={localTracks.audioActive ? "mic" : "micOff"} />
+                    </button>
+                    <button
+                      className="jc-call-icon"
+                      type="button"
+                      aria-label={localTracks.videoActive ? "Turn camera off" : "Turn camera on"}
+                      aria-pressed={localTracks.videoActive}
+                      data-active={localTracks.videoActive ? "1" : "0"}
+                      disabled={state.busy}
+                      onClick={() => void session.toggle("video", videoId || undefined)}
+                    >
+                      <Icon name={localTracks.videoActive ? "video" : "videoOff"} />
+                    </button>
+                    <button
+                      className="jc-call-icon"
+                      type="button"
+                      aria-label="Audio levels, devices, and placement"
+                      aria-expanded={trayOpen}
+                      data-active={trayOpen ? "1" : undefined}
+                      onClick={() => setTrayOpen((open) => !open)}
+                    >
+                      <Icon name={volumes.callMuted || volumes.callVolume === 0 ? "volumeOff" : "volume"} />
+                    </button>
+                    <button className="jc-call-icon danger" type="button" aria-label="End call" title="End call" onClick={() => void session.end()}>
+                      <Icon name="phoneOff" />
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {canResize && (
