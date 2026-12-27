@@ -521,7 +521,13 @@ export class CallClient {
       this.senders[track.kind as MediaKind] = pc.addTrack(track, local);
     }
     const remote = new MediaStream();
-    pc.ontrack = ({ track }) => { if (this.pc === pc) remote.addTrack(track); };
+    pc.ontrack = ({ track }) => {
+      if (this.pc !== pc) return;
+      remote.addTrack(track);
+      // Adding a track in script does not fire addtrack on the stream.
+      // Wake the panel even if the connection is already established.
+      this.update({ remote });
+    };
     pc.onconnectionstatechange = () => this.handlePeerStateChange(call, pc);
     pc.oniceconnectionstatechange = () => this.handlePeerStateChange(call, pc);
     pc.ondatachannel = ({ channel }) => this.bindCameraChannel(pc, channel);

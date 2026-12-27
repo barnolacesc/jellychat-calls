@@ -865,8 +865,11 @@ export async function mediaStats(page, mode, engine = "chromium", timeoutMs = 30
       const audio = list.find(r => r.type === "inbound-rtp" && r.kind === "audio");
       const video = list.find(r => r.type === "inbound-rtp" && r.kind === "video");
       const remoteVideo = document.querySelector(videoSel);
+      const remoteAudio = document.querySelector(".jc-call-remote-audio");
 
-      const audioReady = audio && audio.bytesReceived > 0 && (
+      const playingAudio = remoteAudio?.srcObject?.getAudioTracks().some(track => track.readyState === "live")
+        && !remoteAudio.paused && remoteAudio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+      const audioReady = playingAudio && audio && audio.bytesReceived > 0 && (
         browserEngine === "chromium"
           ? audio.totalSamplesReceived > 0
           : (audio.totalSamplesReceived > 0 || audio.packetsReceived > 0)
@@ -925,6 +928,7 @@ export async function mediaStats(page, mode, engine = "chromium", timeoutMs = 30
           .filter(r => r.type === "inbound-rtp" || r.type === "outbound-rtp")
           .map(r => [r.type, r.kind, r.bytesReceived ?? r.bytesSent, r.packetsReceived, r.totalSamplesReceived, r.framesDecoded]),
         senders: pc?.getSenders().map(sender => [sender.track?.kind, sender.track?.readyState]),
+        receivers: pc?.getReceivers().map(({ track }) => [track.kind, track.readyState, track.muted]),
         peerCount: window.labPeers.length,
         states: window.labPeers.map(p => [p.connectionState, p.iceConnectionState, p.signalingState]),
         captures: window.labCaptureCalls,

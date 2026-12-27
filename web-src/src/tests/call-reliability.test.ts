@@ -227,6 +227,36 @@ describe("CallClient Phase 3 reliability and device contract", () => {
     client.dispose();
   });
 
+  it("notifies the call panel about late remote audio without waiting for another connection or poll event", async () => {
+    const snapshots: string[][] = [];
+    const client = new CallClient(state => {
+      snapshots.push(state.remote?.getTracks().map(track => track.kind) ?? []);
+    });
+    (client as unknown as { state: CallState }).state = {
+      ...initialCallState,
+      call: { id: "late-audio", initiator: true, accepted: true, peerName: "bob", version: 1, generation: 1 }
+    };
+
+    try {
+      await client.startMedia("auto");
+      const pc = FakePeerConnection.instances[0];
+      const receive = pc.ontrack!;
+      receive({ track: new FakeTrack("video") });
+      pc.emitConnectionState("connected", "connected");
+      expect(snapshots[snapshots.length - 1]).toEqual(["video"]);
+
+      receive({ track: new FakeTrack("audio") });
+      expect(snapshots[snapshots.length - 1]).toEqual(["video", "audio"]);
+
+      await client.end();
+      const count = snapshots.length;
+      receive({ track: new FakeTrack("audio") });
+      expect(snapshots).toHaveLength(count);
+    } finally {
+      client.dispose();
+    }
+  });
+
   it("attempts bounded ICE restart with new generation and human-readable Reconnecting status", async () => {
     vi.useFakeTimers();
     let latest: CallState = initialCallState;
