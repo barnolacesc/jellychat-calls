@@ -4,6 +4,13 @@ All notable changes to JellyChat Calls will be documented in this file.
 
 Releases use the namespaced `calls-v<semver>` tag format and map monotonically to 4-part Jellyfin plugin versions.
 
+## [0.1.0-alpha.4](https://github.com/barnolacesc/jellychat-calls/compare/calls-v0.1.0-alpha.3...calls-v0.1.0-alpha.4) (2026-12-27)
+
+
+### Features
+
+* **calls:** resize the call window and keep the fullscreen background black ([#10](https://github.com/barnolacesc/jellychat-calls/issues/10)) ([f56fbfd](https://github.com/barnolacesc/jellychat-calls/commit/f56fbfd7cc551dfec8cb698748faa9d0327186b7))
+
 ## [0.1.0-alpha.3](https://github.com/barnolacesc/jellychat-calls/compare/calls-v0.1.0-alpha.1...calls-v0.1.0-alpha.3) (2026-11-29)
 
 This is an experimental preview for Jellyfin 12.x. Jellyfin displays plugin version `0.1.0.1003`. It carries the call-control improvements prepared for alpha.2. Alpha.2 has a protected source tag and was never published.
