@@ -45,6 +45,7 @@ export type CallSession = {
 const callVolumeKey = "jellychat.call.volume.v1";
 const callMutedKey = "jellychat.call.muted.v1";
 const callCornerKey = "jellychat.call.corner.v1";
+const callWidthKey = "jellychat.call.width.v1";
 
 function readStorage(key: string): string | null {
   try {
@@ -76,6 +77,15 @@ export function loadSavedCorner(): CallCorner | null {
 
 export function saveCorner(corner: CallCorner): void {
   writeStorage(callCornerKey, corner);
+}
+
+export function loadSavedCallWidth(): number | null {
+  const width = Number(readStorage(callWidthKey));
+  return Number.isSafeInteger(width) && width > 0 ? width : null;
+}
+
+export function saveCallWidth(width: number | null): void {
+  writeStorage(callWidthKey, width === null ? "" : String(width));
 }
 
 /** Normalize bottom corner presets to the top edge during portrait playback where captions and controls sit at the bottom. */

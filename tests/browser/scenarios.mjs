@@ -8,6 +8,7 @@ import {
   clickDecline,
   clickInvite,
   collectUiDiagnostics,
+  dragCallLarger,
   ensureChatOpen,
   exportScreenshot,
   hangUp,
@@ -584,6 +585,19 @@ export async function runLayoutsAndFullscreenScenario({
     if (desktopShot) shots.push(desktopShot);
     if (mobileShot) shots.push(mobileShot);
 
+    // Tablet landscape with the chat dock closed, so its background cannot mask a gap.
+    const closeChat = left.page.getByRole("button", { name: "Close chat", exact: true });
+    if (await closeChat.isVisible()) await closeChat.click();
+    await left.page.setViewportSize({ width: 1180, height: 820 });
+    await left.page.waitForFunction(() => !document.documentElement.hasAttribute("data-jc-dock"));
+    const pageColor = () => left.page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+    const beforeColor = await pageColor();
+    // SyncPlay can briefly pause either viewer while the player layout settles.
+    await Promise.all([left.page, right.page].map(page => page.waitForFunction(selector => {
+      const video = document.querySelector(selector);
+      return video && !video.paused && !video.ended;
+    }, players, { timeout: 12_000 })));
+
     // Fullscreen verification via Jellyfin's player fullscreen button (no HTML fallback).
     const [beforeFs, beforeFsRight, movieBeforeFsLeft, movieBeforeFsRight] = await Promise.all([
       readAudioVideoBytes(left.page),
@@ -618,10 +632,12 @@ export async function runLayoutsAndFullscreenScenario({
     }
     await fsBtn.waitFor({ state: "visible", timeout: 5000 });
     await fsBtn.click({ timeout: 5000 });
-    const fullscreenEntered = await left.page.waitForFunction(() => !!document.fullscreenElement, { timeout: 5000 })
+    const fullscreenEntered = await left.page.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 5000 })
       .then(() => true)
       .catch(() => false);
     assert.equal(fullscreenEntered, true, "Clicking Jellyfin player fullscreen button did not enter fullscreen.");
+    const fullscreenStart = await left.page.evaluate(() => performance.now());
+    await left.page.mouse.move(600, 400);
 
     let inFs = null;
     let inFsRight = null;
@@ -689,13 +705,41 @@ export async function runLayoutsAndFullscreenScenario({
     const fullscreenFramesDelta = inFs.framesDecoded - beforeFs.framesDecoded;
     const fullscreenOverlayVisible = await left.panel.isVisible().catch(() => false);
     assert.equal(fullscreenOverlayVisible, true, "Expected call overlay to remain visible in fullscreen.");
+    // The reported gap appeared several seconds after entry, as the controls faded.
+    await left.page.waitForFunction(start => {
+      if (performance.now() - start < 7000) return false;
+      const controls = document.querySelector(".videoOsdBottom");
+      return !controls || !controls.getBoundingClientRect().height || Number(getComputedStyle(controls).opacity) < 0.1;
+    }, fullscreenStart, { polling: 150, timeout: 15_000 });
+    const fullscreenLayout = await left.page.evaluate(() => {
+      const player = document.querySelector(".videoPlayerContainer").getBoundingClientRect();
+      return {
+        fullscreen: document.fullscreenElement === document.documentElement,
+        top: player.top,
+        bottom: player.bottom,
+        height: window.innerHeight,
+        overlay: document.querySelector(".jc-call-stage")?.getBoundingClientRect().height > 1
+      };
+    });
+    assert.ok(fullscreenLayout.fullscreen && fullscreenLayout.overlay);
+    assert.ok(Math.abs(fullscreenLayout.top) <= 1 && Math.abs(fullscreenLayout.bottom - fullscreenLayout.height) <= 1,
+      `Fullscreen player left a gap after the controls faded: ${JSON.stringify(fullscreenLayout)}`);
+    assert.equal(await pageColor(), "rgb(0, 0, 0)");
     const fsShot = await exportScreenshot(left.page, screenshotDir, engine, "fullscreen-left");
     if (fsShot) shots.push(fsShot);
+
+    // Drag after the player goes idle, when a stray tap or swipe could dismiss fullscreen.
+    const { start, resized } = await dragCallLarger(left.page, left.panel, { pixels: 160, touch: engine === "chromium" });
+    assert.ok(Math.abs(resized.width - start.width - 160) <= 2, "Fullscreen drag did not reach its target width");
+    assert.ok(await left.page.evaluate(() => !!document.fullscreenElement), "Resizing closed fullscreen");
+    assert.equal(await pageColor(), "rgb(0, 0, 0)");
     await left.page.evaluate(() => document.exitFullscreen?.().catch(() => {}));
-    const fullscreenExited = await left.page.waitForFunction(() => !document.fullscreenElement, { timeout: 5000 })
+    const fullscreenExited = await left.page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 5000 })
       .then(() => true)
       .catch(() => false);
     assert.equal(fullscreenExited, true, "Expected fullscreen exit to clear document.fullscreenElement.");
+    assert.equal(await pageColor(), beforeColor, "Fullscreen background remained after exit.");
+    assert.equal((await left.panel.boundingBox()).width, resized.width, "Leaving fullscreen reset the call width");
 
     const [movieAfterFsLeft, movieAfterFsRight] = await Promise.all([
       readPlaybackState(left.page),
@@ -732,6 +776,7 @@ export async function runLayoutsAndFullscreenScenario({
       fullscreenOverlayVisible,
       fullscreenSamePeer,
       fullscreenFramesDelta,
+      fullscreenResize: { before: start.width, after: resized.width },
       screenshots: shots
     };
   } catch (err) {

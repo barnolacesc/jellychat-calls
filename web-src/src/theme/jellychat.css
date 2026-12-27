@@ -191,6 +191,10 @@
 
 /* Docked layout: make room for the panel. --jc-dock is set on <html>. */
 html[data-jc-dock]{background:#0c0c11!important}
+/* Jellyfin can leave the document transparent behind the player. Match the stage
+   directly so WebKit releases the background when playback ends in fullscreen. */
+html:is(:fullscreen,:-webkit-full-screen):has(.jc-call-stage[data-on-video="1"]),
+html:is(:fullscreen,:-webkit-full-screen):has(.jc-call-stage[data-on-video="1"])::backdrop{background-color:#000!important}
 html[data-jc-dock] #reactRoot,html[data-jc-dock] .skinHeader,html[data-jc-dock] header.MuiAppBar-root,html[data-jc-dock] .videoPlayerContainer,html[data-jc-dock] #videoOsdPage{transition:margin .25s ease}
 html[data-jc-dock] header.MuiAppBar-root{width:calc(100% - var(--jc-dock,0px))!important;transition:width .25s ease,left .25s ease,right .25s ease}
 html[data-jc-dock="right"] header.MuiAppBar-root{right:var(--jc-dock,0)!important;left:auto!important}
@@ -264,13 +268,13 @@ html[data-jc-dock="left"] #reactRoot{margin-left:var(--jc-dock,0)}
 .jc-call-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--jc-mu)}
 .jc-call-field select{width:100%;height:34px;border-radius:var(--jc-in);border:1px solid var(--jc-line);background:var(--jc-surf);color:var(--jc-tx);padding:0 10px;font:inherit;font-size:12.5px}
 
-.jc-call-stage{position:relative;width:100%;aspect-ratio:16/9;background:#0b0c10;overflow:hidden;border-radius:var(--jc-card) var(--jc-card) 0 0}
+.jc-call-stage{position:relative;width:100%;min-height:0;aspect-ratio:16/9;background:#0b0c10;overflow:hidden;border-radius:var(--jc-card) var(--jc-card) 0 0}
 .jc-call-banner + .jc-call-stage{border-radius:0}
 .jc-call-stage.is-hidden{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden}
 .jc-call-remote{width:100%;height:100%;object-fit:cover;display:block;background:#0b0c10}
 .jc-call-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:linear-gradient(var(--jc-pop),var(--jc-pop)),#0b0c10;color:var(--jc-tx);font-size:12.5px}
 .jc-call-placeholder .jc-av{width:40px;height:40px;font-size:16px}
-.jc-call-local{position:absolute;right:8px;bottom:8px;width:32%;max-width:104px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#0b0c10;box-shadow:0 0 0 1.5px rgba(255,255,255,.22),0 6px 16px rgba(0,0,0,.55)}
+.jc-call-local{position:absolute;right:8px;bottom:8px;width:32%;max-height:calc(100% - 16px);aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#0b0c10;box-shadow:0 0 0 1.5px rgba(255,255,255,.22),0 6px 16px rgba(0,0,0,.55)}
 video.jc-call-local{transform:scaleX(-1)}
 .jc-call-local-off{display:grid;align-content:center;justify-items:center;gap:3px;background:var(--jc-pop);color:var(--jc-tx);font-size:10px;line-height:1.1;text-align:center}
 .jc-call-local-off .jc-av{width:18px;height:18px;font-size:10px}
@@ -292,7 +296,13 @@ video.jc-call-local{transform:scaleX(-1)}
 .jc-call-pill-info output{font-size:11px;color:var(--jc-mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jc-call-pill .jc-call-icon{width:34px;height:34px;border-radius:99px}
 
-.jc-call-popover{padding:10px 12px 12px;border-top:1px solid var(--jc-line);display:flex;flex-direction:column;gap:10px;background:var(--jc-pop);border-radius:0 0 var(--jc-card) var(--jc-card)}
+.jc-call-popover{padding:10px 12px 12px;border-top:1px solid var(--jc-line);display:flex;flex-direction:column;gap:10px;background:var(--jc-pop);border-radius:0 0 var(--jc-card) var(--jc-card);overflow-y:auto;overscroll-behavior:contain}
+.jc-call-popover>*{flex:none}
+.jc-call[data-side-tray] .jc-call-popover{position:absolute;width:240px;max-height:var(--jc-tray-height);border-radius:var(--jc-card);box-shadow:0 0 0 1px var(--jc-line),var(--jc-shadow)}
+.jc-call[data-side-tray][data-anchor^="top"] .jc-call-popover{top:0}
+.jc-call[data-side-tray][data-anchor^="bottom"] .jc-call-popover{bottom:0}
+.jc-call[data-side-tray][data-anchor$="left"] .jc-call-popover{left:calc(100% + 8px)}
+.jc-call[data-side-tray][data-anchor$="right"] .jc-call-popover{right:calc(100% + 8px)}
 .jc-call-vol{display:flex;align-items:center;gap:6px}
 .jc-call-vol label{flex:1;min-width:0;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--jc-mu)}
 .jc-call-vol label span{width:42px;flex:none}
@@ -301,6 +311,30 @@ video.jc-call-local{transform:scaleX(-1)}
 .jc-call-hint{margin:0;font-size:11.5px;color:var(--jc-mu);line-height:1.35}
 .jc-call-corners{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--jc-mu)}
 .jc-call-corners .jc-seg button{height:26px;padding:0 9px;font-size:11.5px}
+.jc-call-corners .jc-seg button:disabled{opacity:.45;cursor:default}
+.jc-call-corners .jc-call-size button{min-width:40px;height:40px;justify-content:center}
+.jc-call-size button:not(:nth-child(2)){font-size:18px}
+
+/* The free corner faces the player. Keep its touch target clear of the call buttons. */
+.jc-call-resize{position:absolute;width:40px;height:40px;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:nwse-resize;color:var(--jc-mu);-webkit-tap-highlight-color:transparent}
+.jc-call[data-anchor^="top"] .jc-call-resize{bottom:-8px}
+.jc-call[data-anchor^="bottom"] .jc-call-resize{top:-8px;color:#fff}
+.jc-call[data-anchor$="left"] .jc-call-resize{right:-8px}
+.jc-call[data-anchor$="right"] .jc-call-resize{left:-8px}
+.jc-call:is([data-anchor="top-right"],[data-anchor="bottom-left"]) .jc-call-resize{cursor:nesw-resize}
+.jc .jc-call-resize svg.jc-i{width:22px;height:22px;stroke-width:2.5;pointer-events:none;filter:drop-shadow(0 1px 2px #000b)}
+.jc-call[data-anchor="top-right"] .jc-call-resize svg{transform:scaleX(-1)}
+.jc-call[data-anchor="bottom-left"] .jc-call-resize svg{transform:scaleY(-1)}
+.jc-call[data-anchor="bottom-right"] .jc-call-resize svg{transform:rotate(180deg)}
+.jc .jc-call-resize:is(:hover,:active,:focus-visible){color:#fff}
+.jc-call-resize:focus-visible{outline:2px solid #fff;outline-offset:-4px;border-radius:50%}
+.jc-call[data-compact="1"] .jc-call-cap{display:none}
+.jc-call[data-compact="1"] .jc-call-badge{overflow:hidden;text-overflow:ellipsis}
+.jc-call[data-compact="1"] .jc-call-badge[data-state="connected"]{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+.jc-call[data-compact="1"] .jc-call-controls{gap:4px;padding-inline:6px}
+.jc-call[data-compact="1"][data-anchor="top-left"][data-resizable] .jc-call-controls{padding-right:34px}
+.jc-call[data-compact="1"][data-anchor="top-right"][data-resizable] .jc-call-controls{padding-left:34px}
+.jc-call[data-compact="1"] .jc-call-corners .jc-seg button{padding-inline:7px}
 
 @media (max-width:900px){
   .jc-call{width:280px}
@@ -312,9 +346,7 @@ video.jc-call-local{transform:scaleX(-1)}
 @media (max-width:640px) and (orientation:portrait){
   .jc-call:not(.jc-call-notice)[data-on-video="1"][data-custom-pos="0"]{top:max(60px,env(safe-area-inset-top) + 8px)!important;bottom:auto!important}
   .jc-call:not(.collapsed):not(.jc-call-notice){width:min(280px,calc(100vw - 24px));max-width:calc(100vw - 24px)}
-  .jc-call-stage{max-height:24dvh}
   .jc-call[data-on-video="1"]:not(.collapsed):not(.jc-call-notice){width:min(232px,calc(100vw - 24px))}
-  .jc-call[data-on-video="1"] .jc-call-stage{max-height:min(24dvh,100px)}
   .jc-call-popover{max-height:36dvh;overflow-y:auto}
 }
 @media (max-height:500px) and (orientation:landscape){

@@ -41,6 +41,14 @@ If the header button is hidden but you are in a group, press `C` or open the pla
   - Check that host/cluster firewall rules match your true topology without blocking valid WAN relay traffic.
 - **Platform caveats:** Chromium, Firefox, and Linux WebKit have been lab-tested; physical macOS/iOS Safari and physical two-home WAN setups are not yet verified. On WebKit/iOS, native fullscreen video hides HTML overlays and browser volume sliders may be read-only.
 
+## A white strip appears above the player on iPad
+
+If the call and Jellyfin controls remain visible, check where the top of the player sits after the controls fade. A strip above the entire player, including the call window, may be space the browser reserves outside the page.
+
+In source builds after alpha.3, the page behind the player turns black during a call in document fullscreen. This covers transparent parts of the web page. The plugin cannot paint the browser's own controls or any area outside the web view.
+
+Try leaving fullscreen and entering it again. If the strip returns, compare the same playback in Safari and Chrome with the chat panel closed. Check again after ten seconds. Record the browser and iPadOS versions and whether the strip also appears without a call. Keep personal video, movie frames and server details private.
+
 ## Messages not appearing on another device
 
 - Both clients must be signed in and joined to the same SyncPlay group.

@@ -19,9 +19,9 @@ Film: "Big Buck Bunny", (c) 2008 Blender Foundation, [CC BY 3.0](https://creativ
 
 ### Video calls (synthetic lab preview)
 
-![Jellyfin Web SyncPlay playback of a synthetic test stream with the docked JellyChat Calls panel on the right and a connected two-person picture-in-picture call overlay in the top-left corner](assets/calls-lab.png)
+![A call enlarged to 480 pixels wide in the upper left of the Jellyfin player. The resize grip is in the lower right of the call window. Chat is docked on the right.](assets/calls-lab.png)
 
-*Captured in a disposable Jellyfin 12.4 Chromium lab session using synthetic media.*
+*Captured in a disposable Jellyfin 12.4 Chromium session with synthetic media after [resizing the call window](#resize-the-call-window) from 320 to 480 pixels.*
 
 Quick navigation: [Install, Upgrade & Rollback](#install-upgrade-and-rollback) · [Compatibility](#compatibility-and-verification-scope) · [Architecture](docs/architecture.md) · [Calls & TURN Setup](docs/calls.md) · [Generic Coturn Examples](examples/coturn/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Release](docs/release.md) · [Phase 5 Publication Checklist](docs/phase5-publication-checklist.md)
 
@@ -30,7 +30,7 @@ Quick navigation: [Install, Upgrade & Rollback](#install-upgrade-and-rollback) �
 - **Opt-in two-person video calls (`CallsEnabled` off by default; chat-only behavior unchanged):**
   - Invite another active participant in your SyncPlay room from the chat header's video button.
   - Explicit recipient accept/decline and explicit pre-capture device selection before camera or microphone access is requested.
-  - Draggable, corner-snapping, collapsible picture-in-picture overlay with independent call and movie volume/mute controls.
+  - Move, resize, snap to a corner or collapse the picture-in-picture call window. Adjust call and movie volume separately.
   - Built-in signaling over `/JellyChat/Calls` in server memory (no external signaling service or extra port).
   - Implemented admin ICE/TURN controls: optional STUN (`StunUrls`), optional Coturn TURN relay via server-mounted secret file (`TurnUrls` + `TurnSecretFile`), and relay-only ICE (`TurnRelayOnly`, which **fails closed** when valid TURN relay URLs and a readable secret file are not configured).
 - **SyncPlay room chat:**
@@ -86,6 +86,12 @@ The SyncPlay group creator owns the room and can set, change, or remove a room p
 2. Open the chat panel and select the **video camera** icon in the header.
 3. Choose an active SyncPlay participant and select **Call**.
 4. The recipient accepts or declines. Once accepted, each participant selects their camera/microphone and selects **Start camera & mic** to connect.
+
+#### Resize the call window
+
+In source builds after alpha.3, drag the diagonal grip with a finger or mouse to resize both camera views together. The opposite corner stays in place. On a portrait phone, the window stops above visible subtitles.
+
+You can also open the speaker menu and use **Size** (−, **Reset**, +), or focus the grip and use the arrow keys. The browser remembers your preferred width when storage is available. Choose **Reset** or press `R` on the grip to restore the default.
 
 ## Admin settings
 
